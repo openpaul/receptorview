@@ -27,7 +27,7 @@ sequences never leave the page.
   DP cleavage, unpaired Cys, Met/Trp in CDRs).
 - **Vernier residues** (Foote & Winter, via Kabat numbering) are underlined for antibody
   chains; changed ones are listed with the mutations.
-- **Views:** a table with one detail card, all cards, or pairs. Pairs group chains by
+- **Views:** a table with one detail card and, when the input has cell or clone ids, pairs. Pairs group chains by
   `cell_id` (or `clone_id`) from AIRR or other tables.
 - **Inputs:** FASTA or bare sequences; CSV/TSV/Excel tables (the sequence and ID
   columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
