@@ -34,15 +34,33 @@ sequences never leave the page.
   Sanger `.ab1` traces (the instrument's base calls, no QC).
 - **Exports:** AIRR rearrangement TSV (with `cell_id`/`clone_id`), completed FASTA, JSON.
 - **Protein input:** numbering, regions and developability only (no gene calls).
+- **Short reads:** any ~100 bp window of a V(D)J is annotated. The read is completed from
+  the assigned germlines, that sequence is numbered, and results are mapped back onto the
+  read; residues taken from germline are counted and shown faded.
+- **3D structure:** the Fv (antibody), a single VH (nanobody model) or a paired TCR is
+  predicted in the browser with [ImmuneBuilder](https://github.com/oxpig/ImmuneBuilder)
+  models run by ONNX Runtime Web, and shown with 3Dmol.js. The partner chain is taken
+  from `cell_id` / `clone_id` or chosen. Regions are coloured, germline-filled residues
+  faded; residues can be selected from the sequence or the model; mutations, Vernier
+  residues and liabilities can be overlaid. Exports: PDB (antibody numbering) and PNG.
+  Each model (20 MB) is downloaded on first use and cached in the browser until you delete
+  it. Predictions are single, unrefined models.
 
 ## Run it locally
 
 Install [pixi](https://pixi.sh) (`brew install pixi` on macOS), then:
 
 ```sh
-pixi run serve      # builds the WASM package and serves http://localhost:8000
-pixi run test       # Rust unit and end-to-end tests
+pixi run serve            # builds WASM + vendored JS, serves http://localhost:8000
+pixi run test             # Rust unit and end-to-end tests
+pixi run -e models models # optional: export the 3D structure models to web/models
 ```
+
+`pixi run vendor` (part of `serve`) installs the pinned browser libraries from
+`tools/package-lock.json` and copies them into `web/vendor/`. The models task downloads
+the pinned ImmuneBuilder source and weights (about 180 MB) and exports ONNX files;
+without it the site works but the 3D card is disabled. Both outputs are gitignored and
+built in CI.
 
 pixi installs Rust, the wasm32 target, wasm-pack and Python into `.pixi/`, so nothing
 is installed system-wide.
@@ -56,8 +74,9 @@ is installed system-wide.
 | `src/annotate.rs` | The pipeline: orientation, V(D)J, numbering, mutations, completion |
 | `src/props.rs` | Physicochemical properties and liability motifs |
 | `src/formats.rs` | Excel (calamine) and ABIF `.ab1` readers |
-| `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker) |
-| `web/vendor/hyparquet.js` | Bundled [hyparquet](https://github.com/hyparam/hyparquet) + compressors (MIT) for Parquet |
+| `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker, `structure.js` + `structure-worker.js` for 3D) |
+| `tools/` | Pinned npm packages and `vendor.mjs`, which fills `web/vendor/` (hyparquet, onnxruntime-web, 3Dmol.js) |
+| `scripts/export_models.py` | ImmuneBuilder → ONNX export (atom building inside the graph), parity-checked against PyTorch |
 | `data/human_refs.tsv` | Germline references, regenerate with `python scripts/fetch_refs.py` |
 
 ## How it works
@@ -75,5 +94,9 @@ is installed system-wide.
 - TR: [Karolinska Institutet human TCR database](https://gkhlab.gitlab.io/tcr/).
   Corcoran et al., *Immunity* 2023. The authors ask that academic users cite the paper
   and that other users contact them.
+
+- 3D: ImmuneBuilder (Abanades et al., *Commun. Biol.* 2023; code BSD-3, weights
+  CC BY 4.0, Zenodo 7258553 and 10892159), [ONNX Runtime Web](https://onnxruntime.ai)
+  (MIT), [3Dmol.js](https://3dmol.org) (BSD-3).
 
 The bundled examples are synthetic rearrangements built from these germlines.
