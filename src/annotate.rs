@@ -10,7 +10,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 const V_CANDIDATES: usize = 40;
-const MIN_V_SCORE: i32 = 150;
+/// Below this many aligned V nucleotides, similar V genes cannot be told apart reliably.
+const SHORT_V: usize = 60;
+/// About 15 matching nt net; short reads (e.g. 100 bp of FR3-CDR3-FR4) carry little V.
+const MIN_V_SCORE: i32 = 60;
 const MIN_J_SCORE: i32 = 35;
 const MIN_D_MATCHES: usize = 5;
 
@@ -69,6 +72,8 @@ pub struct RegionSpan {
     pub nt_end: usize,
     pub aa: String,
     pub nt: String,
+    /// The read covers only part of this region
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -127,6 +132,11 @@ pub struct Completion {
     pub added_3prime: usize,
     pub trimmed_5prime: usize,
     pub trimmed_3prime: usize,
+    /// Per residue of `aa`: filled in from germline (true) or present in the read (false)
+    pub filled: Vec<bool>,
+    /// The numbered variable domain within `aa` (end-exclusive)
+    pub domain_start: usize,
+    pub domain_end: usize,
     pub notes: Vec<String>,
 }
 
@@ -155,6 +165,8 @@ pub struct Annotation {
     pub regions: Vec<RegionSpan>,
     pub junction: Option<String>,
     pub junction_aa: Option<String>,
+    /// Junction residues taken from the germline because the read does not cover them
+    pub junction_filled: usize,
     pub cdr3: Option<String>,
     pub cdr3_aa: Option<String>,
     pub alignment: Vec<Column>,
@@ -183,13 +195,18 @@ fn chain_of(locus: &str) -> Option<Chain> {
 
 const ALL_CHAINS: [Chain; 7] = [Chain::IGH, Chain::IGK, Chain::IGL, Chain::TRA, Chain::TRB, Chain::TRG, Chain::TRD];
 
+/// Numbering confidence needed when the chain is already known from the V gene call. A V-only
+/// fragment (no FR4) of some loci scores below immunum's default of 0.5 but is numbered correctly.
+const KNOWN_CHAIN_MIN_CONFIDENCE: f32 = 0.25;
+
 fn with_annotator<T>(chains: &[Chain], scheme: Scheme, f: impl FnOnce(&Annotator) -> T) -> Option<T> {
     let key = (format!("{chains:?}"), format!("{scheme:?}"));
+    let min_conf = (chains.len() == 1).then_some(KNOWN_CHAIN_MIN_CONFIDENCE);
     ANNOTATORS.with(|m| {
         let mut m = m.borrow_mut();
         let a = m
             .entry(key)
-            .or_insert_with(|| Annotator::new(chains, scheme, None).ok());
+            .or_insert_with(|| Annotator::new(chains, scheme, min_conf).ok());
         a.as_ref().map(f)
     })
 }
@@ -315,8 +332,50 @@ fn assign_v(q: &[u8], forced: Option<&str>) -> Option<GeneHit> {
             }
         }
     }
-    let hits = score_all(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT, Trim::End);
+    let mut hits = score_all(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT, Trim::End);
+    rerank_on_common_span(q, &mut hits);
     pick(q, &hits, forced).filter(|h| forced.is_some() || h.score >= MIN_V_SCORE)
+}
+
+/// Raw local scores favour alleles whose ends happen to run further into N nucleotides or
+/// primers. Re-rank the near-best hits by their score over the query span they all cover.
+fn rerank_on_common_span(q: &[u8], hits: &mut [Scored]) {
+    const NEAR: i32 = 40;
+    let Some(best) = hits.first().map(|h| h.0.score) else { return };
+    let n = hits.iter().take_while(|h| h.0.score >= best - NEAR).count();
+    if n < 2 {
+        return;
+    }
+    let lo = hits[..n].iter().map(|h| h.0.q_start).max().unwrap();
+    let hi = hits[..n].iter().map(|h| h.0.q_end).min().unwrap();
+    if hi <= lo {
+        return;
+    }
+    let span_score = |h: &Scored| -> i32 {
+        h.0.pairs()
+            .iter()
+            .map(|p| match *p {
+                (Some(a), Some(b)) if a >= lo && a < hi => if q[a] == h.2.seq[b] { NT.matched } else { NT.mismatch },
+                (Some(a), None) if a >= lo && a < hi => -NT.gap_extend,
+                _ => 0,
+            })
+            .sum()
+    };
+    let mut scored: Vec<(i32, usize)> = hits[..n].iter().enumerate().map(|(i, h)| (span_score(h), i)).collect();
+    // stable: equal span scores keep the raw-score order
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    // Report the span score, so alleles that explain the shared span equally well become ties.
+    // Hits outside the near-best set keep their raw score and stay below.
+    let floor = hits[n..].first().map_or(i32::MIN, |h| h.0.score);
+    let order: Vec<Scored> = scored
+        .iter()
+        .map(|&(sc, i)| {
+            let mut h = hits[i].clone();
+            h.0.score = sc.max(floor.saturating_add(1)).max(MIN_V_SCORE);
+            h
+        })
+        .collect();
+    hits[..n].clone_from_slice(&order);
 }
 
 /// Alleles the user chose instead of the best hits, by segment.
@@ -354,7 +413,7 @@ fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annota
     out.aa = String::from_utf8_lossy(&seq).into_owned();
     out.sequence = out.aa.clone();
     out.notes.push("Protein input: gene assignment and mutation analysis need a nucleotide sequence.".into());
-    finish_numbering(&mut out, &ALL_CHAINS, scheme, None);
+    finish_numbering(&mut out, &ALL_CHAINS, scheme, None, None, 0);
     out
 }
 
@@ -379,6 +438,13 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     };
     let v_allele = &r.alleles[v.allele];
     let locus = v_allele.locus.clone();
+    let v_len = v.q_end - v.q_start;
+    if v_len < SHORT_V {
+        out.notes.push(format!(
+            "Only {v_len} nt of V aligned: the V gene call is uncertain ({} equally good alleles, see the alternatives).",
+            v.ties.len()
+        ));
+    }
     out.locus = Some(locus.clone());
 
     // J: search downstream of the V alignment (allowing a little overlap)
@@ -506,7 +572,14 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     // numbering on the translated query, restricted to the V gene's chain
     let chains: Vec<Chain> = chain_of(&locus).into_iter().collect();
     let chains = if chains.is_empty() { ALL_CHAINS.to_vec() } else { chains };
-    finish_numbering(&mut out, &chains, scheme, Some(frame));
+    // complete the V(D)J from germline first and number that, so fragments get full numbering
+    let mut completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]));
+    let off_nt = frame as i64 - completed.as_ref().map_or(0, |c| c.trimmed_5prime as i64) + completed.as_ref().map_or(0, |c| c.added_5prime as i64);
+    if off_nt % 3 == 0 && completed.is_some() {
+        finish_numbering(&mut out, &chains, scheme, Some(frame), completed.as_mut(), off_nt / 3);
+    } else {
+        finish_numbering(&mut out, &chains, scheme, Some(frame), None, 0);
+    }
 
     // stop codon between V start and J end
     let span_end = j.as_ref().map_or(n, |j| j.q_end);
@@ -657,7 +730,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     out.germline_translation = Some(translate(germ.as_bytes(), gframe));
     out.germline_nt = Some(germ);
 
-    out.completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]));
+    out.completed = completed;
     out
 }
 
@@ -702,7 +775,13 @@ fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<
         notes.push(format!("removed {} nt downstream of the J gene", trimmed_3prime));
     }
     let aa = translate(&nt, 0);
+    let observed = added_5..added_5 + (read_end - read_start);
+    let filled = (0..aa.len()).map(|k| !(observed.contains(&(3 * k)) && observed.contains(&(3 * k + 2)))).collect();
+    let n_aa = aa.len();
     Some(Completion {
+        filled,
+        domain_start: 0,
+        domain_end: n_aa,
         nt: String::from_utf8(nt).ok()?,
         aa,
         added_5prime: added_5,
@@ -713,16 +792,30 @@ fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<
     })
 }
 
-/// Number `out.aa`, fill regions, junction/CDR3, conserved residues, properties and liabilities.
-fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, frame: Option<usize>) {
-    let aa = out.aa.clone();
-    let nt_of = |k: usize| frame.map(|f| f + 3 * k);
+/// Number the sequence and map regions, positions, junction, properties, liabilities and Vernier
+/// residues onto `out.aa`.
+///
+/// For nucleotide reads with a germline-completed V(D)J (`completed`), the completed protein is
+/// numbered instead of the read, so a short fragment (e.g. end of FR3 + CDR3) still gets full
+/// numbering; `off` is the completed-protein index of read residue 0. Results are reported in read
+/// coordinates; residues that exist only in the completed sequence are counted as germline-filled.
+fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, frame: Option<usize>, completed: Option<&mut Completion>, off: i64) {
+    let read_aa = out.aa.clone();
+    let read_nt = out.sequence.clone();
+    let (src_aa, src_nt, src_frame, off, mut completed) = match completed {
+        Some(c) => (c.aa.clone(), c.nt.clone(), Some(0usize), off, Some(c)),
+        None => (read_aa.clone(), read_nt.clone(), frame, 0i64, None),
+    };
     // IMGT numbering always (junction / CDR3 are IMGT-defined, as in AIRR)
-    let imgt = match number(&aa, chains, Scheme::IMGT) {
+    let imgt = match number(&src_aa, chains, Scheme::IMGT) {
         Ok(x) => x,
         Err(e) => {
+            if completed.is_some() {
+                // fall back to numbering the read itself
+                return finish_numbering(out, chains, scheme, frame, None, 0);
+            }
             out.notes.push(format!("numbering failed: {e}"));
-            out.properties = Some(properties(aa.as_bytes()));
+            out.properties = Some(properties(read_aa.as_bytes()));
             return;
         }
     };
@@ -731,7 +824,7 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
     let display = if scheme == Scheme::IMGT {
         None
     } else {
-        match number(&aa, chains, scheme) {
+        match number(&src_aa, chains, scheme) {
             Ok(x) => Some(x),
             Err(e) => {
                 out.notes.push(format!("{scheme:?} numbering unavailable ({e}); showing IMGT"));
@@ -743,42 +836,55 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
         out.scheme = "imgt".into();
     }
     let disp = display.as_ref().unwrap_or(&imgt);
-    let region_name = |k: usize| {
-        disp.regions.iter().find(|r| k >= r.1 && k < r.2).map_or(String::new(), |r| r.0.clone())
+    let n_read = read_aa.len() as i64;
+    let to_read = |s: usize| -> Option<usize> {
+        let q = s as i64 - off;
+        (q >= 0 && q < n_read).then_some(q as usize)
     };
-    out.numbering = disp
+    let region_of_src = |s: usize| disp.regions.iter().find(|r| s >= r.1 && s < r.2).map_or(String::new(), |r| r.0.clone());
+    let pos_of_src: HashMap<usize, String> = disp
         .result
         .positions
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            let k = disp.result.query_start + i;
-            Numbered { aa_index: k, position: p.to_string(), region: region_name(k) }
-        })
+        .map(|(i, p)| (disp.result.query_start + i, p.to_string()))
         .collect();
-    let seq = out.sequence.clone();
+
+    out.numbering = pos_of_src
+        .iter()
+        .filter_map(|(&s, p)| to_read(s).map(|q| Numbered { aa_index: q, position: p.clone(), region: region_of_src(s) }))
+        .collect();
+    out.numbering.sort_by_key(|n| n.aa_index);
+
+    let read_nt_of = |k: usize| frame.map(|f| f + 3 * k);
     out.regions = disp
         .regions
         .iter()
-        .filter(|r| r.2 > r.1)
-        .map(|(name, s, e)| {
-            let (ns, ne) = match (nt_of(*s), nt_of(*e)) {
-                (Some(a), Some(b)) => (a, b.min(seq.len())),
+        .filter_map(|(name, s, e)| {
+            // clip the region to the residues present in the read
+            let qs = (*s as i64 - off).clamp(0, n_read) as usize;
+            let qe = (*e as i64 - off).clamp(0, n_read) as usize;
+            if qe <= qs {
+                return None;
+            }
+            let (ns, ne) = match (read_nt_of(qs), read_nt_of(qe)) {
+                (Some(a), Some(b)) => (a, b.min(read_nt.len())),
                 _ => (0, 0),
             };
-            RegionSpan {
+            Some(RegionSpan {
                 name: name.clone(),
-                aa_start: *s,
-                aa_end: *e,
+                aa_start: qs,
+                aa_end: qe,
                 nt_start: ns,
                 nt_end: ne,
-                aa: aa[*s..*e].to_string(),
-                nt: seq.get(ns..ne).unwrap_or("").to_string(),
-            }
+                aa: read_aa[qs..qe].to_string(),
+                nt: read_nt.get(ns..ne).unwrap_or("").to_string(),
+                partial: qe - qs < e - s,
+            })
         })
         .collect();
 
-    // IMGT anchors: 23/104 Cys, 118 Trp/Phe
+    // IMGT anchors: 23/104 Cys, 118 Trp/Phe (source coordinates)
     let imgt_idx = |num: u8| {
         imgt.result
             .positions
@@ -787,26 +893,57 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
             .map(|i| imgt.result.query_start + i)
     };
     let (c104, w118) = (imgt_idx(104), imgt_idx(118));
-    let ab = aa.as_bytes();
-    out.conserved_cys = c104.map(|k| ab[k] == b'C');
-    out.conserved_trp_phe = w118.map(|k| matches!(ab[k], b'W' | b'F'));
+    let sb = src_aa.as_bytes();
+    out.conserved_cys = c104.map(|k| sb[k] == b'C');
+    out.conserved_trp_phe = w118.map(|k| matches!(sb[k], b'W' | b'F'));
+    let src_nt_of = |k: usize| src_frame.map(|f| f + 3 * k);
     if let (Some(a), Some(b)) = (c104, w118) {
         if b > a {
-            out.junction_aa = Some(aa[a..=b].to_string());
-            out.cdr3_aa = Some(aa[a + 1..b].to_string());
-            if let (Some(na), Some(nb)) = (nt_of(a), nt_of(b)) {
-                out.junction = seq.get(na..nb + 3).map(str::to_string);
-                out.cdr3 = seq.get(na + 3..nb).map(str::to_string);
+            out.junction_aa = Some(src_aa[a..=b].to_string());
+            out.cdr3_aa = Some(src_aa[a + 1..b].to_string());
+            if let (Some(na), Some(nb)) = (src_nt_of(a), src_nt_of(b)) {
+                out.junction = src_nt.get(na..nb + 3).map(str::to_string);
+                out.cdr3 = src_nt.get(na + 3..nb).map(str::to_string);
+            }
+            out.junction_filled = (a..=b).filter(|&s| to_read(s).is_none()).count();
+            if out.junction_filled > 0 {
+                out.notes.push(format!(
+                    "{} junction residue{} come from the germline, not the read.",
+                    out.junction_filled,
+                    if out.junction_filled == 1 { "" } else { "s" }
+                ));
             }
         }
     }
 
     let (ds, de) = (imgt.result.query_start, imgt.result.query_end + 1);
-    out.properties = Some(properties(&ab[ds..de]));
+    out.properties = Some(properties(&sb[ds..de]));
+    let filled_in_domain = (ds..de).filter(|&s| to_read(s).is_none()).count();
+    if filled_in_domain > 0 {
+        out.notes.push(format!(
+            "Properties use the germline-completed domain ({filled_in_domain} of {} residues filled in from germline).",
+            de - ds
+        ));
+    }
     let c23 = imgt_idx(23);
-    let pos_label = |k: usize| out.numbering.iter().find(|x| x.aa_index == k).map_or(String::new(), |x| x.position.clone());
-    out.liabilities = liabilities(ab, ds..de, &region_name, &pos_label, &|k| Some(k) == c23 || Some(k) == c104);
-    out.vernier = vernier(&aa, imgt.result.chain);
+    let pos_label = |k: usize| pos_of_src.get(&k).cloned().unwrap_or_default();
+    // liabilities and Vernier residues: only those present in the read
+    out.liabilities = liabilities(sb, ds..de, &region_of_src, &pos_label, &|k| Some(k) == c23 || Some(k) == c104)
+        .into_iter()
+        .filter_map(|mut l| {
+            let qs = to_read(l.start)?;
+            to_read(l.end - 1)?;
+            l.end = qs + (l.end - l.start);
+            l.start = qs;
+            Some(l)
+        })
+        .collect();
+    out.vernier = vernier(&src_aa, imgt.result.chain).into_iter().filter_map(to_read).collect();
+
+    if let Some(c) = completed.as_mut() {
+        c.domain_start = ds;
+        c.domain_end = de;
+    }
 }
 
 /// Vernier zone (Foote & Winter 1992), in Kabat numbering.

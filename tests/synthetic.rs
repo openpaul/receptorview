@@ -177,3 +177,88 @@ fn vernier_positions() {
     let t = annotate_record("t", std::str::from_utf8(&rearrange("TRBV20-1*01", None, "TRBJ2-7*01")).unwrap(), "imgt");
     assert!(t.vernier.is_empty());
 }
+
+/// A 100 bp read covering only the end of FR3, CDR3 and FR4 (either strand) still gets the
+/// junction, regions and a germline-completed domain.
+#[test]
+fn short_fragments_100bp() {
+    for (v, d, j) in [
+        ("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02"),
+        ("IGKV1-39*01", None, "IGKJ1*01"),
+        ("TRBV20-1*01", Some("TRBD1*01"), "TRBJ2-7*01"),
+    ] {
+        let full = rearrange(v, d, j);
+        let reference = annotate_record("full", std::str::from_utf8(&full).unwrap(), "imgt");
+        let frag = full[full.len() - 100..].to_vec();
+        for (strand, seq) in [("fwd", frag.clone()), ("rev", revcomp(&frag))] {
+            let a = annotate_record("frag", std::str::from_utf8(&seq).unwrap(), "imgt");
+            let ctx = format!("{v} {strand}: err={:?} notes={:?}", a.error, a.notes);
+            assert_eq!(a.locus, reference.locus, "{ctx}");
+            assert_eq!(a.j.as_ref().map(|h| h.call.clone()), reference.j.as_ref().map(|h| h.call.clone()), "{ctx}");
+            assert_eq!(a.junction_aa, reference.junction_aa, "{ctx}");
+            assert_eq!(a.junction_filled, 0, "{ctx}");
+            assert_eq!(a.productive, Some(true), "{ctx}");
+            let names: Vec<&str> = a.regions.iter().map(|r| r.name.as_str()).collect();
+            assert_eq!(names.last(), Some(&"fwr4"), "{ctx} {names:?}");
+            assert!(names.contains(&"cdr3") && names[0] == "fwr3", "{ctx} {names:?}");
+            assert!(a.regions[0].partial, "{ctx}");
+            let c = a.completed.as_ref().unwrap();
+            assert!(c.added_5prime > 200, "{ctx}");
+            assert_eq!(c.domain_end - c.domain_start, reference.completed.as_ref().unwrap().domain_end - reference.completed.as_ref().unwrap().domain_start, "{ctx}");
+            assert!(c.filled[0] && !c.filled[c.filled.len() - 2], "{ctx}");
+        }
+    }
+}
+
+/// Any 100 bp window (start, middle or end of the V(D)J, either strand, with somatic mutations)
+/// must be annotated: correct locus and V gene, regions numbered, J and the junction whenever the
+/// window covers them.
+#[test]
+fn sliding_100bp_windows() {
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for (v, d, j) in [
+        ("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02"),
+        ("IGHV1-69*01", Some("IGHD2-2*01"), "IGHJ6*02"),
+        ("IGKV1-39*01", None, "IGKJ1*01"),
+        ("IGLV2-14*01", None, "IGLJ2*01"),
+        ("TRBV20-1*01", Some("TRBD1*01"), "TRBJ2-7*01"),
+        ("TRAV12-2*01", None, "TRAJ33*01"),
+    ] {
+        let mut full = rearrange(v, d, j);
+        // ~3% somatic mutations, deterministic, avoiding the first/last codon
+        for p in (7..full.len() - 7).step_by(31) {
+            full[p] = match full[p] { b'A' => b'G', b'G' => b'A', b'C' => b'T', _ => b'C' };
+        }
+        let reference = annotate_record("full", std::str::from_utf8(&full).unwrap(), "imgt");
+        let jref = reference.j.as_ref().unwrap();
+        let (j_start, junction_end) = (jref.q_start, jref.q_end);
+        let vgene = v.split('*').next().unwrap();
+        for start in (0..=full.len() - 100).step_by(5) {
+            let win = &full[start..start + 100];
+            for (strand, seq) in [("fwd", win.to_vec()), ("rev", revcomp(win))] {
+                checked += 1;
+                let a = annotate_record("w", std::str::from_utf8(&seq).unwrap(), "imgt");
+                let mut why = Vec::new();
+                if a.locus != reference.locus { why.push(format!("locus {:?}", a.locus)); }
+                let v_in_window = reference.v.as_ref().unwrap().q_end.saturating_sub(start).min(100);
+                if v_in_window >= 60 && !a.v.as_ref().map_or(false, |h| h.ties.iter().any(|t| t.starts_with(vgene))) {
+                    why.push(format!("V {:?}", a.v.as_ref().map(|h| &h.call)));
+                }
+                if a.regions.is_empty() { why.push("no regions".into()); }
+                let covers_j = start + 100 >= j_start + 30;
+                if covers_j && a.j.as_ref().map(|h| &h.call) != Some(&jref.call) {
+                    why.push(format!("J {:?}", a.j.as_ref().map(|h| &h.call)));
+                }
+                let covers_junction = start + 100 >= junction_end.min(j_start + 30) && start + 30 <= reference.v.as_ref().unwrap().q_end;
+                if covers_junction && a.junction_aa != reference.junction_aa {
+                    why.push(format!("junction {:?} vs {:?}", a.junction_aa, reference.junction_aa));
+                }
+                if !why.is_empty() {
+                    failures.push(format!("{v} @{start} {strand}: {} | notes {:?} err {:?}", why.join("; "), a.notes, a.error));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{} of {checked} windows failed:\n{}", failures.len(), failures.join("\n"));
+}
