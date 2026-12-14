@@ -100,6 +100,14 @@ fn light_chains() {
 }
 
 #[test]
+fn text_that_is_not_a_receptor_is_an_error() {
+    let a = annotate_record("x", "hello world this is not a sequence", "imgt");
+    assert!(a.error.as_deref().unwrap_or("").starts_with("Not recognised"), "{:?}", a.error);
+    let b = annotate_record("y", "GATTACAGATTACAGATTACAGATTACAGATTACA", "imgt");
+    assert!(b.error.as_deref().unwrap_or("").starts_with("No V gene found"), "{:?}", b.error);
+}
+
+#[test]
 fn protein_input() {
     let a = annotate_record("p", "EVQLLESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAKDRGYSSGWYFDYWGQGTLVTVSS", "imgt");
     assert_eq!(a.input_type, "aa");

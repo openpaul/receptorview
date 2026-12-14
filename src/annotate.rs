@@ -21,6 +21,7 @@ const SHORT_V: usize = 60;
 /// About 15 matching nt net; short reads (e.g. 100 bp of FR3-CDR3-FR4) carry little V.
 const MIN_V_SCORE: i32 = 60;
 const MIN_J_SCORE: i32 = 35;
+const NO_V: &str = "No V gene found. The sequence needs to cover part of a V gene (about 60 nt, or less with the J gene after it).";
 /// At least ~12 matching nt of constant gene, starting near its 5' end
 const MIN_C_SCORE: i32 = 55;
 const MIN_C_LEN: usize = 12;
@@ -56,6 +57,8 @@ pub struct Alternative {
     pub call: String,
     pub score: i32,
     pub identity: f64,
+    /// aligned length in nt
+    pub length: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -307,7 +310,7 @@ fn pick(q: &[u8], hits: &[Scored], forced: Option<&str>) -> Option<GeneHit> {
     let alternatives = hits
         .iter()
         .take(MAX_ALTERNATIVES)
-        .map(|h| Alternative { call: h.2.name.clone(), score: h.0.score, identity: identity(&h.0, h.2) })
+        .map(|h| Alternative { call: h.2.name.clone(), score: h.0.score, identity: identity(&h.0, h.2), length: h.0.matches(q, &h.2.seq).1 })
         .collect();
     Some(GeneHit {
         call: allele.name.clone(),
@@ -437,6 +440,9 @@ fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annota
     out.sequence = out.aa.clone();
     out.notes.push("Protein input: gene assignment and mutation analysis need a nucleotide sequence.".into());
     finish_numbering(&mut out, &ALL_CHAINS, scheme, None, None, 0);
+    if out.numbering.is_empty() {
+        out.error = Some("Not recognised as an antibody or TCR variable domain: the protein could not be numbered.".into());
+    }
     out
 }
 
@@ -454,7 +460,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     let Some(v) = assign_v(&q, ov.v.as_deref()) else {
         out.error = Some(match &ov.v {
             Some(f) => format!("chosen V allele {f} not found"),
-            None => "no V gene found".into(),
+            None => NO_V.into(),
         });
         out.aa = translate(&q, 0);
         return out;
@@ -476,6 +482,15 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     let j = pick(&q[j_from..], &j_hits, ov.j.as_deref())
         .filter(|h| ov.j.is_some() || h.score >= MIN_J_SCORE)
         .map(|h| offset_hit(h, j_from));
+    // A short V hit is only believable with a J gene behind it: 15-20 nt can match a V
+    // gene by chance (e.g. in a primer or a repeat).
+    if v_len < SHORT_V && j.is_none() && ov.v.is_none() {
+        out.notes.clear();
+        out.locus = None;
+        out.error = Some(NO_V.into());
+        out.aa = translate(&q, 0);
+        return out;
+    }
 
     // D: between V and J
     let d = if matches!(locus.as_str(), "IGH" | "TRB" | "TRD") {
