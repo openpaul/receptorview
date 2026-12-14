@@ -43,7 +43,11 @@ const hasPairs = () => results.some((r) => r.meta?.cell_id || r.meta?.clone_id);
 // ---------- annotation ----------
 async function run() {
   const text = seqEl.value.trim();
-  if (!text) return;
+  if (!text) {
+    statusEl.textContent = "Paste a sequence or open a file first, or try one of the examples.";
+    seqEl.focus();
+    return;
+  }
   const parsed = loaded && seqEl.value === loaded.text ? loaded : parseText(text);
   records = parsed.records.map((r) => ({ ...r, overrides: {} }));
   if (!records.length) { statusEl.textContent = parsed.info || "No sequences found"; return; }
@@ -68,7 +72,8 @@ async function run() {
   if (view === "pairs" && !hasPairs()) view = "table";
   cardLimit = CARD_PAGE;
   const n = results.length;
-  statusEl.textContent = `${parsed.info ? parsed.info + " · " : ""}${n} sequence${n === 1 ? "" : "s"} · ${(performance.now() - t0).toFixed(0)} ms`;
+  const failed = results.filter((r) => r.error).length;
+  statusEl.textContent = `${parsed.info ? parsed.info + " · " : ""}${n} sequence${n === 1 ? "" : "s"}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`;
   render();
 }
 
@@ -221,8 +226,8 @@ function renderTable() {
     <td>${esc(r.locus ?? r.chain ?? "–")}</td>
     <td class="mono">${call(r.v)}</td>${showD ? `<td class="mono">${r.d ? call(r.d) : ""}</td>` : ""}<td class="mono">${call(r.j)}</td>
     ${showC ? `<td title="${esc(r.c?.call ?? "")}">${esc(r.isotype ?? "")}</td>` : ""}
-    <td class="mono">${esc(r.cdr3_aa ?? (r.error ? r.error : "–"))}</td>
-    <td>${prodBadge(r)}</td><td class="mono">${r.shm ? pct(r.shm.v_frequency) : "–"}</td>
+    <td class="mono">${esc(r.cdr3_aa ?? "–")}</td>
+    <td>${r.error ? `<span class="badge bad" title="${esc(r.error)}">not annotated</span>` : prodBadge(r)}</td><td class="mono">${r.shm ? pct(r.shm.v_frequency) : "–"}</td>
     <td>${completionLabel(r)}</td></tr>`).join("")}</tbody>`;
   t.querySelectorAll("tbody tr").forEach((tr) => tr.addEventListener("click", () => select(+tr.dataset.i)));
 }
@@ -241,7 +246,7 @@ function renderPairs() {
     return `<div class="pair-chain" data-i="${i}" title="Show details">
       <div><span class="badge neutral">${esc(r.locus ?? "?")}</span> ${prodBadge(r)}</div>
       <div class="mono">${esc(r.v?.call ?? "–")} · ${esc(r.j?.call ?? "–")}</div>
-      <div class="mono big-cdr3">${esc(r.cdr3_aa ?? r.error ?? "–")}</div>
+      <div class="mono big-cdr3">${esc(r.cdr3_aa ?? (r.error ? "not annotated" : "–"))}</div>
       <div class="muted">${r.shm ? `V SHM ${pct(r.shm.v_frequency)}` : ""} · ${esc(r.id)}</div></div>`;
   };
   const rows = [...groups.entries()].map(([key, idx]) => {
@@ -281,7 +286,10 @@ function completionLabel(r) {
 
 // ---------- detail ----------
 function detailHTML(r, i) {
-  const parts = [
+  const parts = r.error ? [
+    ["Overview", summaryCard(r)],
+    ["Sequences & downloads", sequencesCard(r)],
+  ] : [
     ["Overview", summaryCard(r)],
     [r.input_type === "aa" ? "Numbering" : "Alignment", alignmentCard(r)],
     ["Mutations & developability", `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`],
@@ -316,9 +324,11 @@ function geneBox(label, h, seg) {
   const func = h.functional === false ? ` <span class="badge bad" title="Non-functional in the reference set">ORF/P</span>` : "";
   const alts = (h.alternatives ?? []).filter((a) => a.call !== h.call);
   const opts = [
-    `<option value="__keep" selected>change…</option>`,
+    `<option value="__keep" selected>use another allele…</option>`,
     h.forced ? `<option value="">↺ back to best hit (${esc(h.alternatives?.[0]?.call ?? "")})</option>` : "",
-    ...alts.map((a) => `<option value="${esc(a.call)}">${esc(a.call)} · ${pct(a.identity)}</option>`),
+    `<optgroup label="best first (by alignment score)">`,
+    ...alts.map((a) => `<option value="${esc(a.call)}">${esc(a.call)} · ${pct(a.identity)} over ${a.length} nt</option>`),
+    `</optgroup>`,
   ];
   return `<div class="gene ${h.forced ? "forced" : ""}">
     <div class="k"><span>${label}${h.forced ? ' <span class="badge neutral" title="Chosen by you, not the best hit">chosen</span>' : ""}</span>
@@ -341,7 +351,7 @@ function summaryCard(r) {
       ${r.meta?.clone_id ? `<span class="badge neutral mono" title="clone_id">clone ${esc(r.meta.clone_id)}</span>` : ""}
       ${r.locus ? `<span class="badge neutral">${esc(r.locus)}</span>` : r.chain ? `<span class="badge neutral">${esc(r.chain)}</span>` : ""}
       ${r.isotype ? `<span class="badge iso" title="Constant region after J: ${esc(r.c?.ties?.join(", ") ?? "")}">${esc(r.isotype)}</span>` : ""}
-      ${prodBadge(r)}
+      ${r.error ? `<span class="badge bad">not annotated</span>` : prodBadge(r)}
       ${r.rev_comp ? `<span class="badge neutral" title="The input was the reverse strand">reverse complemented</span>` : ""}
       ${r.stop_codon ? `<span class="badge bad">stop codon</span>` : ""}
       ${r.vj_in_frame === false ? `<span class="badge bad">V–J out of frame</span>` : ""}
@@ -351,14 +361,14 @@ function summaryCard(r) {
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}</li></ul>` : ""}
     ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
-    <div class="cdr3-box">
+    ${r.error ? "" : `<div class="cdr3-box">
       <div class="stat"><span class="k" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)">Junction (aa)</span><span class="big">${junction}</span></div>
       ${r.cdr3_aa ? `<div class="stat"><span class="k">CDR3 length</span><span class="v">${r.cdr3_aa.length} aa</span></div>` : ""}
       ${s ? `<div class="stat"><span class="k">V mutations (nt)</span><span class="v">${s.v_mutations} / ${s.v_aligned} · ${pct(s.v_frequency)}</span></div>
       <div class="stat"><span class="k">V mutations (aa)</span><span class="v">${s.v_aa_mutations} / ${s.v_aa_aligned} · ${pct(s.v_aa_frequency)}</span></div>` : ""}
-    </div>
+    </div>`}
     ${regionStrip(r)}
-    ${notes.length ? `<ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${notes.length && !r.error ? `<ul class="notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
   </section>`;
 }
 

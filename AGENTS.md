@@ -56,7 +56,7 @@ references.
   FRs; indels; a mutation table; Vernier residues changed from germline.
 - **Completion (10x truncation):** germline fills only bases the read really lacks;
   mismatched end bases are kept.
-- **Germline-reverted sequence.**
+- **Germline-reverted sequence:** the whole V(D)J (germline V before and J after the read).
 - **Developability:** pI, charge, GRAVY, MW, ε280, a hydropathy plot, and liability motifs.
 - **Views:** table, all cards, and pairs (grouped by cell or clone).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,
@@ -146,6 +146,8 @@ references.
 - **AIRR export:** `sequence_alignment`, `germline_alignment` and the CIGAR columns are
   empty.
 - **D calls are weak:** at least 5 matching nt is enough.
+- **CDR3/J-only reads:** a read needs a V hit; one under 60 nt only counts with a J after
+  it (else a 35 nt repeat was called TRBV11-1). Reads with no V at all are not annotated.
 - **Unpaired-cysteine flag:** also fires for germline cysteines (e.g. TRBV20-1 Cys13).
 - **Bundle size:** the WASM grew to 1.9 MB with calamine. It could be split so the Excel
   reader loads lazily.
