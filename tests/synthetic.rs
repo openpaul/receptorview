@@ -326,3 +326,25 @@ fn adapters_and_constant_flanks() {
         assert_eq!(a.completed.as_ref().unwrap().added_5prime, 0, "{strand}");
     }
 }
+
+/// Heavily mutated V genes (30% of positions changed) are still called.
+#[test]
+fn heavily_mutated_v_is_called() {
+    let g = |n: &str| refs().alleles.iter().find(|a| a.name == n).unwrap().seq.clone();
+    let mut v = g("IGHV1-2*02");
+    // pseudo-random 30% of positions (deterministic LCG)
+    let mut x: u64 = 42;
+    for b in v.iter_mut() {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        if (x >> 33) % 100 < 30 {
+            *b = match *b { b'A' => b'G', b'G' => b'A', b'C' => b'T', _ => b'C' };
+        }
+    }
+    let mut full = v.clone();
+    full.extend_from_slice(b"GGGGAAA");
+    full.extend(g("IGHJ2*01"));
+    let a = annotate_record("m", std::str::from_utf8(&full).unwrap(), "imgt");
+    let h = a.v.as_ref().expect("V call");
+    assert!(h.ties.iter().any(|t| t.starts_with("IGHV1-2")), "{:?}", h.call);
+    assert!(h.identity < 0.75, "{}", h.identity);
+}

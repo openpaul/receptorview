@@ -10,6 +10,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 const V_CANDIDATES: usize = 40;
+/// Short, weak V hits (score below CONFIDENT_V_SCORE) must be near-identical: unrelated genes
+/// (e.g. a TCR read against an IG-only reference) align locally over 35-45 nt at 60-71%
+/// identity. Longer alignments are accepted at any identity, so heavily mutated V genes
+/// (30% and more, as in VRC01-class antibodies) are still called.
+const CONFIDENT_V_SCORE: i32 = 150;
+const SHORT_V_IDENTITY: f64 = 0.8;
 /// Below this many aligned V nucleotides, similar V genes cannot be told apart reliably.
 const SHORT_V: usize = 60;
 /// About 15 matching nt net; short reads (e.g. 100 bp of FR3-CDR3-FR4) carry little V.
@@ -349,7 +355,7 @@ fn assign_v(q: &[u8], forced: Option<&str>) -> Option<GeneHit> {
     }
     let mut hits = score_all(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT, Trim::End);
     rerank_on_common_span(q, &mut hits);
-    pick(q, &hits, forced).filter(|h| forced.is_some() || h.score >= MIN_V_SCORE)
+    pick(q, &hits, forced).filter(|h| forced.is_some() || (h.score >= MIN_V_SCORE && (h.score >= CONFIDENT_V_SCORE || h.identity >= SHORT_V_IDENTITY)))
 }
 
 /// Raw local scores favour alleles whose ends happen to run further into N nucleotides or

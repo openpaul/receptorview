@@ -25,6 +25,10 @@ fn custom_fasta_reference_swaps_in_and_out() {
     assert_eq!(a.isotype.as_deref(), Some("IgG1"));
     assert_eq!(a.v.as_ref().unwrap().alternatives.len(), 1);
     assert_eq!(refs().alleles.len(), 3);
+    // a TRB read against an IG-only reference: no V call rather than a wrong one
+    let trb = format!("{}GGGG{}", get("TRBV20-1*01"), get("TRBJ2-7*01"));
+    let t = annotate_record("t", &trb, "imgt");
+    assert!(t.v.is_none(), "{:?}", t.v.as_ref().map(|h| (&h.call, h.identity)));
 
     set_reference(None);
     let a = annotate_record("x", &read, "imgt");
