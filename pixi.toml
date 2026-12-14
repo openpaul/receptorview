@@ -1,0 +1,17 @@
+[workspace]
+name = "receptorview"
+version = "0.1.0"
+description = "In-browser BCR/TCR V(D)J annotation (Rust → WASM), a modern IgBLAST alternative"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64", "linux-aarch64"]
+
+[dependencies]
+rust = ">=1.89"
+rust-std-wasm32-unknown-unknown = ">=1.89"
+wasm-pack = "*"
+python = "3.12.*"
+
+[tasks]
+test = "cargo test"
+build = "wasm-pack build --target web --out-dir web/pkg --release"
+serve = { cmd = "python -m http.server -d web 8000", depends-on = ["build"] }
