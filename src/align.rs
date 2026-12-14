@@ -71,6 +71,49 @@ impl Aln {
     }
 }
 
+impl Aln {
+    /// Drop a weak 3' tail: while the alignment ends with fewer than `min_run` matches after its last
+    /// mismatch or gap, cut it there. Keeps V ends from running into N nucleotides.
+    pub fn trim_end(&mut self, q: &[u8], t: &[u8], min_run: usize) {
+        loop {
+            let pairs = self.pairs();
+            let Some(last_bad) = pairs.iter().rposition(|p| match p {
+                (Some(a), Some(b)) => q[*a] != t[*b],
+                _ => true,
+            }) else { return };
+            if pairs.len() - last_bad - 1 >= min_run {
+                return;
+            }
+            for &(a, b) in &pairs[last_bad..] {
+                if a.is_some() { self.q_end -= 1; }
+                if b.is_some() { self.t_end -= 1; }
+            }
+            self.ops.truncate(last_bad);
+            if self.ops.is_empty() { return; }
+        }
+    }
+
+    /// Mirror of [`Aln::trim_end`] for the 5' start (used for J genes).
+    pub fn trim_start(&mut self, q: &[u8], t: &[u8], min_run: usize) {
+        loop {
+            let pairs = self.pairs();
+            let Some(first_bad) = pairs.iter().position(|p| match p {
+                (Some(a), Some(b)) => q[*a] != t[*b],
+                _ => true,
+            }) else { return };
+            if first_bad >= min_run {
+                return;
+            }
+            for &(a, b) in &pairs[..=first_bad] {
+                if a.is_some() { self.q_start += 1; }
+                if b.is_some() { self.t_start += 1; }
+            }
+            self.ops.drain(..=first_bad);
+            if self.ops.is_empty() { return; }
+        }
+    }
+}
+
 const STOP: u8 = 0;
 const DIAG: u8 = 1;
 const FROM_E: u8 = 2;
@@ -198,6 +241,21 @@ mod tests {
         let a = local(q, t, &NT);
         assert_eq!(a.ops.iter().filter(|o| **o == Op::D).count(), 3);
         assert_eq!((a.q_start, a.q_end, a.t_start, a.t_end), (0, q.len(), 0, t.len()));
+    }
+
+    #[test]
+    fn trims_weak_ends() {
+        let t = b"ACGTACGTACGTACGTAAAAAAAA";
+        let q = b"ACGTACGTACGTACGTAAAAAAGA"; // mismatch then a single match at the 3' end
+        let mut a = local(q, t, &NT);
+        assert_eq!(a.q_end, 24);
+        a.trim_end(q, t, 4);
+        assert_eq!((a.q_end, a.t_end), (22, 22));
+        let q2 = b"AGAAAAAACGTACGTACGTACGT";
+        let t2 = b"AAAAAAAACGTACGTACGTACGT";
+        let mut b = local(q2, t2, &NT);
+        b.trim_start(q2, t2, 4);
+        assert_eq!((b.q_start, b.t_start), (2, 2));
     }
 
     #[test]

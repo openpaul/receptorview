@@ -211,8 +211,27 @@ fn number(aa: &str, chains: &[Chain], scheme: Scheme) -> Result<NumberingOut, St
     .unwrap_or_else(|| Err(format!("scheme {scheme:?} does not support this chain")))
 }
 
-fn best_hits(q: &[u8], cands: impl Iterator<Item = (usize, &'static Allele)>, scoring: &crate::align::Scoring) -> Option<GeneHit> {
-    let mut hits: Vec<(Aln, usize, &Allele)> = cands.map(|(i, a)| (local(q, &a.seq, scoring), i, a)).collect();
+#[derive(Clone, Copy, PartialEq)]
+enum Trim {
+    None,
+    End,
+    Start,
+}
+
+const TRIM_RUN: usize = 4;
+
+fn best_hits(q: &[u8], cands: impl Iterator<Item = (usize, &'static Allele)>, scoring: &crate::align::Scoring, trim: Trim) -> Option<GeneHit> {
+    let mut hits: Vec<(Aln, usize, &Allele)> = cands
+        .map(|(i, a)| {
+            let mut aln = local(q, &a.seq, scoring);
+            match trim {
+                Trim::End => aln.trim_end(q, &a.seq, TRIM_RUN),
+                Trim::Start => aln.trim_start(q, &a.seq, TRIM_RUN),
+                Trim::None => {}
+            }
+            (aln, i, a)
+        })
+        .collect();
     hits.sort_by(|a, b| b.0.score.cmp(&a.0.score).then(a.1.cmp(&b.1)));
     let (aln, idx, allele) = hits.first()?.clone();
     let ties = hits
@@ -256,7 +275,7 @@ fn assign_v(q: &[u8]) -> Option<GeneHit> {
     } else {
         cands.iter().take(V_CANDIDATES).map(|c| c.0).collect()
     };
-    best_hits(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT).filter(|h| h.score >= MIN_V_SCORE)
+    best_hits(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT, Trim::End).filter(|h| h.score >= MIN_V_SCORE)
 }
 
 pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
@@ -305,7 +324,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation 
 
     // J: search downstream of the V alignment (allowing a little overlap)
     let j_from = v.q_end.saturating_sub(20);
-    let j = best_hits(&q[j_from..], r.of(&locus, Segment::J), &NT)
+    let j = best_hits(&q[j_from..], r.of(&locus, Segment::J), &NT, Trim::Start)
         .filter(|h| h.score >= MIN_J_SCORE)
         .map(|h| offset_hit(h, j_from));
 
@@ -314,7 +333,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation 
         let d_from = v.q_end;
         let d_to = j.as_ref().map_or(q.len(), |j| j.q_start.max(d_from));
         if d_to > d_from {
-            best_hits(&q[d_from..d_to], r.of(&locus, Segment::D), &NT_UNGAPPED)
+            best_hits(&q[d_from..d_to], r.of(&locus, Segment::D), &NT_UNGAPPED, Trim::None)
                 .filter(|h| h.aln.as_ref().map_or(0, |a| a.matches(&q[d_from..d_to], &r.alleles[h.allele].seq).0) >= MIN_D_MATCHES)
                 .map(|h| offset_hit(h, d_from))
         } else {
