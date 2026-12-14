@@ -791,8 +791,16 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
             (_, g) => Some(g),
         })
         .collect();
-    let gframe = (3 - v.g_start % 3) % 3;
-    out.germline_translation = Some(translate(germ.as_bytes(), gframe));
+    // extend to the whole V(D)J: germline V before the alignment, germline J after it
+    let ja = j.as_ref().map(|j| (&r.alleles[j.allele], j.g_end));
+    let mut germ = format!(
+        "{}{}{}",
+        String::from_utf8_lossy(&v_allele.seq[..v.g_start]),
+        germ,
+        ja.map_or(String::new(), |(a, end)| String::from_utf8_lossy(&a.seq[end..]).into_owned())
+    );
+    germ.truncate(germ.len() - germ.len() % 3);
+    out.germline_translation = Some(translate(germ.as_bytes(), 0));
     out.germline_nt = Some(germ);
 
     out.completed = completed;

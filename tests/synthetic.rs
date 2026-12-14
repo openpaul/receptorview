@@ -72,6 +72,11 @@ fn mutations_truncation_and_reverse_complement() {
     assert!(c.aa.starts_with("QVQLVQSG"), "{}", c.aa);
     assert!(c.aa.ends_with("TVSS"), "{}", c.aa);
     assert_eq!(c.nt.len() % 3, 0);
+    // the germline-reverted sequence covers the whole V(D)J too, not only the read
+    let g = a.germline_translation.as_ref().unwrap();
+    assert!(g.starts_with("QVQLVQSG"), "{g}");
+    assert!(g.ends_with("TVSS"), "{g}");
+    assert_eq!(a.germline_nt.as_ref().unwrap().len(), c.nt.len());
 }
 
 #[test]
