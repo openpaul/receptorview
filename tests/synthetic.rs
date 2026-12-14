@@ -118,3 +118,34 @@ fn dump() {
         );
     }
 }
+
+/// A full-length read whose first V base and last J base are mutated must keep those bases:
+/// completion only fills in bases that are actually missing from the read.
+#[test]
+fn completion_keeps_mismatched_end_bases() {
+    let mut s = rearrange("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02");
+    let flip = |b: u8| if b == b'A' { b'C' } else { b'A' };
+    s[0] = flip(s[0]);
+    let last = s.len() - 1;
+    s[last] = flip(s[last]);
+    let a = annotate_record("e", std::str::from_utf8(&s).unwrap(), "imgt");
+    let c = a.completed.as_ref().unwrap();
+    assert_eq!(c.added_5prime, 0, "{:?}", c.notes);
+    assert_eq!(c.added_3prime, 0, "{:?}", c.notes);
+    assert_eq!(c.nt.as_bytes()[0], s[0]);
+    let full = &s[..s.len() - s.len() % 3];
+    assert_eq!(c.nt.as_bytes(), full);
+}
+
+/// Bases upstream of the V gene (e.g. a leader) are not part of the V(D)J and are removed.
+#[test]
+fn completion_removes_leader_and_fills_truncation() {
+    let s = rearrange("IGKV1-39*01", None, "IGKJ1*01");
+    let mut with_leader = b"ATGAGGGTCCCCGCTCAGCTCCTGGGGCTCCTGCTGCTCTGGCTCCCAGGTGCCAGATGT".to_vec();
+    with_leader.extend_from_slice(&s[..s.len() - 5]);
+    let a = annotate_record("l", std::str::from_utf8(&with_leader).unwrap(), "imgt");
+    let c = a.completed.as_ref().unwrap();
+    assert_eq!(c.added_5prime, 0, "{:?}", c.notes);
+    assert_eq!(c.added_3prime, 5, "{:?}", c.notes);
+    assert!(c.aa.starts_with("DIQMTQ"), "{}", c.aa);
+}

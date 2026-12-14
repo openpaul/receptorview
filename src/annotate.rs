@@ -604,28 +604,38 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation 
 fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<&Allele>) -> Option<Completion> {
     let mut nt = Vec::new();
     let mut notes = Vec::new();
-    nt.extend_from_slice(&va.seq[..v.g_start]);
-    if v.g_start > 0 {
-        notes.push(format!("added {} nt of {} at the 5' end", v.g_start, va.name));
+    // 5': germline bases before the V alignment. Query bases just upstream of the alignment
+    // occupy those positions (local alignment drops mismatched end bases), so keep them and
+    // only take germline for what the read really lacks.
+    let k5 = v.g_start.min(v.q_start);
+    let added_5 = v.g_start - k5;
+    let read_start = v.q_start - k5;
+    nt.extend_from_slice(&va.seq[..added_5]);
+    if added_5 > 0 {
+        notes.push(format!("added {} nt of {} at the 5' end", added_5, va.name));
     }
     let q_end = j.map_or(q.len(), |j| j.q_end);
-    nt.extend_from_slice(&q[v.q_start..q_end]);
+    let mut read_end = q_end;
     let mut added_3 = 0;
     if let (Some(j), Some(ja)) = (j, ja) {
-        added_3 = ja.seq.len() - j.g_end;
-        nt.extend_from_slice(&ja.seq[j.g_end..]);
+        let k3 = (ja.seq.len() - j.g_end).min(q.len() - j.q_end);
+        read_end = j.q_end + k3;
+        added_3 = ja.seq.len() - j.g_end - k3;
+        nt.extend_from_slice(&q[read_start..read_end]);
+        nt.extend_from_slice(&ja.seq[ja.seq.len() - added_3..]);
         if added_3 > 0 {
             notes.push(format!("added {} nt of {} at the 3' end", added_3, ja.name));
         }
     } else {
+        nt.extend_from_slice(&q[read_start..read_end]);
         notes.push("no J gene: 3' end left as is".into());
     }
     let trimmed_3 = nt.len() % 3;
     nt.truncate(nt.len() - trimmed_3);
-    if v.q_start > 0 {
-        notes.push(format!("removed {} nt upstream of the V gene", v.q_start));
+    if read_start > 0 {
+        notes.push(format!("removed {} nt upstream of the V gene", read_start));
     }
-    let trimmed_3prime = q.len() - q_end;
+    let trimmed_3prime = q.len() - read_end;
     if trimmed_3prime > 0 {
         notes.push(format!("removed {} nt downstream of the J gene", trimmed_3prime));
     }
@@ -633,9 +643,9 @@ fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<
     Some(Completion {
         nt: String::from_utf8(nt).ok()?,
         aa,
-        added_5prime: v.g_start,
+        added_5prime: added_5,
         added_3prime: added_3,
-        trimmed_5prime: v.q_start,
+        trimmed_5prime: read_start,
         trimmed_3prime,
         notes,
     })
