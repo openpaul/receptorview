@@ -5,3 +5,4 @@
 /target
 # wasm-pack output
 /web/pkg
+__pycache__/
