@@ -302,9 +302,28 @@ function summaryCard(r) {
 
 function regionStrip(r) {
   if (!r.regions?.length) return "";
-  const total = r.regions.reduce((a, x) => a + x.aa.length, 0);
-  return `<div class="strip">${r.regions.map((x) =>
-    `<div class="r-${x.name}" style="flex:${Math.max(x.aa.length, 3) / total}" title="${REGION_LABEL[x.name]}: ${esc(x.aa)}">${REGION_LABEL[x.name]}<small>${x.aa.length} aa</small></div>`).join("")}</div>`;
+  // full domain from the completed sequence; the part the read covers is drawn solid
+  const c = r.completed;
+  const full = new Map();
+  if (c?.numbering?.length) {
+    for (const n of c.numbering) {
+      if (!n.region) continue;
+      const x = full.get(n.region) ?? { n: 0, read: 0, aa: "" };
+      x.n++;
+      x.aa += c.aa[n.aa_index];
+      if (!c.filled[n.aa_index]) x.read++;
+      full.set(n.region, x);
+    }
+  } else {
+    for (const x of r.regions) full.set(x.name, { n: x.aa.length, read: x.aa.length, aa: x.aa });
+  }
+  const total = [...full.values()].reduce((a, x) => a + x.n, 0);
+  return `<div class="strip">${[...full.entries()].map(([name, x]) => {
+    const part = x.read < x.n;
+    const cover = Math.round((100 * x.read) / x.n);
+    const title = `${REGION_LABEL[name]}: ${x.aa}${part ? ` · ${x.read} of ${x.n} aa in the read, the rest from germline` : ""}`;
+    return `<div class="r-${name}${x.read === 0 ? " absent" : part ? " partial" : ""}" style="flex:${Math.max(x.n, 3) / total}${part && x.read ? `;--cover:${cover}%` : ""}" title="${esc(title)}">${REGION_LABEL[name]}<small>${part ? `${x.read}/${x.n}` : x.n} aa</small></div>`;
+  }).join("")}</div>`;
 }
 
 // ---------- alignment ----------
@@ -318,14 +337,33 @@ function alignmentCard(r) {
   const vernier = new Set(r.vernier ?? []);
   const regionAtNt = (i) => r.regions?.find((x) => i >= x.nt_start && i < x.nt_end)?.name;
 
+  // Completed-sequence coordinates: residues and numbering for every column, including
+  // bases filled in from germline (which are added as extra columns at either end).
+  const c5 = r.completed;
+  const useC = !!c5?.numbering?.length;
+  const cNum = useC ? new Map(c5.numbering.map((n) => [n.aa_index, n])) : null;
+  const readLen = useC ? r.sequence.length - c5.trimmed_5prime - c5.trimmed_3prime : 0;
+  const tOf = (i) => (useC && i >= c5.trimmed_5prime && i < r.sequence.length - c5.trimmed_3prime ? i - c5.trimmed_5prime + c5.added_5prime : null);
+  const fill = (t, seg) => ({ c: { q: c5.nt[t].toLowerCase(), g: c5.nt[t], s: seg, i: -2 }, t, filled: true });
+  const fill5 = useC ? [...Array(c5.added_5prime).keys()].map((t) => fill(t, "V")) : [];
+  const tail = useC ? Math.max(0, c5.nt.length - c5.added_5prime - readLen) : 0;
+  const fill3 = useC ? [...Array(tail).keys()].map((j) => fill(c5.added_5prime + readLen + j, r.j ? "J" : "3")) : [];
+
   // per-column metadata
   let lastQ = -1;
-  const meta = cols.map((c) => {
+  const meta = [...fill5, ...cols.map((c) => ({ c, t: c.i >= 0 ? tOf(c.i) : null })), ...fill3].map((m) => {
+    const { c, t } = m;
     const qi = c.i >= 0 ? c.i : lastQ;
     if (c.i >= 0) lastQ = c.i;
+    if (t != null) {
+      // completed coordinates: s = residue in completed.aa, k = residue in r.aa
+      const s = Math.floor(t / 3);
+      const n = cNum.get(s);
+      return { ...m, s, k: s - c5.aa_offset, phase: t % 3, num: n, region: n?.region || (qi >= 0 ? regionAtNt(qi) : undefined), aa: c5.aa[s], aaFilled: !!c5.filled[s] };
+    }
     const k = c.i >= frame ? Math.floor((c.i - frame) / 3) : -1;
     const phase = c.i >= frame ? (c.i - frame) % 3 : -1;
-    return { c, k, phase, region: qi >= 0 ? regionAtNt(qi) : undefined };
+    return { ...m, k, phase, num: k >= 0 ? numByAa.get(k) : null, region: qi >= 0 ? regionAtNt(qi) : undefined, aa: k >= 0 && k < r.aa.length ? r.aa[k] : "" };
   });
 
   const PER = document.querySelector("main").clientWidth > 1100 ? 120 : 60;
@@ -341,7 +379,7 @@ function alignmentCard(r) {
     blk.forEach((m, j) => {
       const { c, k, phase } = m;
       // numbering row: label at codon start, if room
-      const num = k >= 0 && phase === 0 ? numByAa.get(k) : null;
+      const num = phase === 0 ? m.num : null;
       if (num && j >= posFree && (/[A-Z]$/.test(num.position) || +num.position % 5 === 0 || num.position === "1")) {
         pos.push(`<span><small>${num.position}</small></span>`);
         posFree = j + num.position.length + 1;
@@ -352,19 +390,20 @@ function alignmentCard(r) {
       reg.push(`<span class="${regName ? `r-${regName}` : ""}">${first ? `<small>${REGION_LABEL[regName]}</small>` : ""}</span>`);
       prevRegion = regName;
       // amino acids at codon middle
-      const qAa = phase === 1 && k < r.aa.length ? r.aa[k] : "";
-      const gAa = phase === 1 ? r.germline_aa?.[k] : null;
+      const qAa = phase === 1 ? m.aa ?? "" : "";
+      const inRead = k >= 0 && k < r.aa.length && !m.aaFilled;
+      const gAa = phase === 1 ? (inRead ? r.germline_aa?.[k] : m.aaFilled ? qAa : null) : null;
       const aaMut = qAa && gAa && qAa !== gAa;
-      const isV = qAa && vernier.has(k);
-      qaa.push(`<span class="${qAa === "*" ? "stop" : aaMut ? "aa-mut" : ""}${isV ? " vernier" : ""}" ${qAa ? `title="${esc(numByAa.get(k)?.position ?? "")} ${qAa}${isV ? " · Vernier residue" : ""}"` : ""}>${qAa}</span>`);
+      const isV = qAa && inRead && vernier.has(k);
+      qaa.push(`<span class="${qAa === "*" ? "stop" : aaMut ? "aa-mut" : ""}${isV ? " vernier" : ""}${m.aaFilled ? " filled" : ""}" ${qAa ? `title="${esc(m.num?.position ?? "")} ${qAa}${isV ? " · Vernier residue" : ""}${m.aaFilled ? " · from germline, not in the read" : ""}"` : ""}>${qAa}</span>`);
       gaa.push(`<span class="dim">${phase === 1 && gAa ? (aaMut ? gAa : "·") : ""}</span>`);
       // nucleotides
       const mut = c.i >= 0 ? mutByQ.get(c.i) : null;
       const flank = c.s === "5" || c.s === "3";
-      const qCls = mut ? `m-${mut.kind === "?" ? "R" : mut.kind}` : flank ? "dim" : "";
-      const title = c.i >= 0 ? `query ${c.i + 1}${mut ? ` · ${mut.from}>${mut.to} (${mut.kind})${mut.aa_change ? " " + mut.aa_change : ""}` : ""}` : "deletion";
+      const qCls = m.filled ? "filled" : mut ? `m-${mut.kind === "?" ? "R" : mut.kind}` : flank ? "dim" : "";
+      const title = m.filled ? "from germline: not in the read (completed sequence)" : c.i >= 0 ? `query ${c.i + 1}${mut ? ` · ${mut.from}>${mut.to} (${mut.kind})${mut.aa_change ? " " + mut.aa_change : ""}` : ""}` : "deletion";
       qnt.push(`<span class="${qCls}" title="${esc(title)}">${c.q}</span>`);
-      const g = c.g === " " ? "" : c.g === c.q ? "." : c.g;
+      const g = c.g === " " ? "" : c.g === c.q && !m.filled ? "." : c.g;
       gnt.push(`<span class="${c.g === c.q ? "dim" : ""}">${g}</span>`);
       // gene row
       const seg = c.s;
@@ -407,6 +446,7 @@ function alignmentCard(r) {
       <span><i style="background:var(--cdr3)"></i>CDR3</span>
       ${r.vernier?.length ? `<span><u class="vernier-key">X</u> Vernier residue</span>` : ""}
       <span>“.” = identical to germline</span>
+      ${fill5.length || fill3.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${[fill5.length && `${fill5.length} nt 5′`, fill3.length && `${fill3.length} nt 3′`].filter(Boolean).join(", ")})</span>` : ""}
     </div>
     <div class="aln">${html}</div>
   </section>`;

@@ -289,3 +289,7 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 .structure .st-warn { color: var(--warn); margin: 0.2rem 0; }
 .structure .st-caveat { font-size: 12px; }
 @media (max-width: 900px) { .structure .st-body { grid-template-columns: 1fr; } }
+/* regions only partly or not at all in the read (rest filled from germline) */
+.strip div.absent { opacity: 0.45; background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(127, 127, 127, 0.18) 5px 7px); }
+.strip div.partial { background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(127, 127, 127, 0.18) 5px 7px); }
+.row span.filled, .row .filled { color: var(--muted); opacity: 0.6; font-style: italic; }
