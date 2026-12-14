@@ -34,9 +34,9 @@
         <label for="seq">Nucleotide or amino-acid sequences: FASTA, or a table pasted from Excel / AIRR TSV</label>
         <div class="examples">
           Examples:
-          <button type="button" data-example="heavy" class="link">IGH, mutated</button>
-          <button type="button" data-example="kappa" class="link">IGK, 5′-truncated + reverse strand</button>
-          <button type="button" data-example="trb" class="link">TRB</button>
+          <button type="button" data-example="heavy" class="link" title="Synthetic IGH with 14 V mutations and a 1 nt 5′ truncation">antibody heavy chain</button>
+          <button type="button" data-example="kappa" class="link" title="Synthetic IGK, reverse strand, 3 nt 5′ truncation">light chain</button>
+          <button type="button" data-example="trb" class="link" title="Synthetic TRB">TCR β</button>
           <button type="button" data-example="all" class="link">all three</button>
         </div>
       </div>
@@ -64,7 +64,7 @@
 
     <section id="batch" class="card hidden">
       <div class="section-head">
-        <h2>Sequences <span id="batch-count" class="muted"></span></h2>
+        <h2>Results <span id="batch-count" class="muted"></span> <small id="batch-hint" class="muted"></small></h2>
         <div class="view-toggle" role="group" aria-label="View">
           <button type="button" data-view="table" class="active">Table</button>
           <button type="button" data-view="cards">Cards</button>

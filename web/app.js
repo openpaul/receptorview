@@ -173,13 +173,18 @@ document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("clic
 
 function render() {
   const n = results.length;
-  $("#batch").classList.toggle("hidden", n === 0);
+  // a single sequence needs no list: its detail (with downloads) follows directly
+  $("#batch").classList.toggle("hidden", n <= 1);
   $("#batch-count").textContent = `(${n})`;
   document.querySelectorAll("[data-view]").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === view);
     if (b.dataset.view === "pairs") b.classList.toggle("hidden", !hasPairs());
   });
-  $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table");
+  // one sequence: the detail below says it all
+  $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table" || n === 1);
+  $(".view-toggle").classList.toggle("hidden", n === 1);
+  $("#batch-hint").textContent = n > 1 && view === "table" ? "click a row for details" : "";
+  $("#drop").classList.toggle("has-results", n > 0);
   $("#pairs").classList.toggle("hidden", view !== "pairs");
   const detail = $("#detail");
   if (view === "table") {
@@ -205,13 +210,17 @@ function select(i) {
 
 function renderTable() {
   const showMeta = hasPairs();
+  const showD = results.some((r) => r.d);
+  const showC = results.some((r) => r.c);
   const t = $("#batch-table");
-  t.innerHTML = `<thead><tr><th>#</th><th>ID</th>${showMeta ? "<th>Cell</th><th>Clone</th>" : ""}<th>Locus</th><th>V</th><th>D</th><th>J</th><th>C</th><th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
-  <tbody>${results.map((r, i) => `<tr data-i="${i}" class="${i === selected && results.length > 1 ? "selected" : ""}">
-    <td>${i + 1}</td><td>${esc(r.id)}</td>
+  const call = (h) => `${esc(h?.call ?? "–")}${h?.forced ? " ✎" : ""}`;
+  t.innerHTML = `<thead><tr><th>#</th><th>ID</th>${showMeta ? "<th>Cell</th><th>Clone</th>" : ""}<th>Locus</th><th>V</th>${showD ? "<th>D</th>" : ""}<th>J</th>${showC ? "<th>Isotype</th>" : ""}<th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
+  <tbody>${results.map((r, i) => `<tr data-i="${i}" class="${i === selected && results.length > 1 ? "selected" : ""}" title="Show details">
+    <td>${i + 1}</td><td class="id" title="${esc(r.id)}">${esc(r.id)}</td>
     ${showMeta ? `<td class="mono">${esc(r.meta?.cell_id ?? "")}</td><td class="mono">${esc(r.meta?.clone_id ?? "")}</td>` : ""}
     <td>${esc(r.locus ?? r.chain ?? "–")}</td>
-    <td class="mono">${esc(r.v?.call ?? "–")}${r.v?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.d?.call ?? "")}${r.d?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.j?.call ?? "–")}${r.j?.forced ? " ✎" : ""}</td><td title="${esc(r.c?.call ?? "")}">${esc(r.isotype ?? "")}</td>
+    <td class="mono">${call(r.v)}</td>${showD ? `<td class="mono">${r.d ? call(r.d) : ""}</td>` : ""}<td class="mono">${call(r.j)}</td>
+    ${showC ? `<td title="${esc(r.c?.call ?? "")}">${esc(r.isotype ?? "")}</td>` : ""}
     <td class="mono">${esc(r.cdr3_aa ?? (r.error ? r.error : "–"))}</td>
     <td>${prodBadge(r)}</td><td class="mono">${r.shm ? pct(r.shm.v_frequency) : "–"}</td>
     <td>${completionLabel(r)}</td></tr>`).join("")}</tbody>`;
@@ -272,14 +281,28 @@ function completionLabel(r) {
 
 // ---------- detail ----------
 function detailHTML(r, i) {
-  return `<article class="seq" data-i="${i}">${[summaryCard(r), alignmentCard(r), structureCard(results, i), `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`, sequencesCard(r)].join("")}</article>`;
+  const parts = [
+    ["Overview", summaryCard(r)],
+    [r.input_type === "aa" ? "Numbering" : "Alignment", alignmentCard(r)],
+    ["Mutations & developability", `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`],
+    ["3D structure", structureCard(results, i)],
+    ["Sequences & downloads", sequencesCard(r)],
+  ].filter(([, html]) => html && html !== '<div class="two"></div>');
+  const nav = parts.length > 2 && !r.error
+    ? `<nav class="secnav">${parts.map(([label], k) => `<a href="#" data-sec="${k}">${label}</a>`).join("")}</nav>` : "";
+  return `<article class="seq" data-i="${i}">${nav}${parts.map(([, html], k) => `<div class="sec" data-sec="${k}">${html}</div>`).join("")}</article>`;
 }
 
 function bindDetail(el, i) {
   bindCopy(el, results[i]);
+  el.querySelectorAll(".secnav a").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    el.querySelector(`.sec[data-sec="${a.dataset.sec}"]`).scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
   bindStructure(el, results, i, render);
   el.querySelectorAll("select.gene-pick").forEach((sel) => sel.addEventListener("change", () => {
     const seg = sel.dataset.seg;
+    if (sel.value === "__keep") return;
     if (sel.value === "") delete records[i].overrides[seg];
     else records[i].overrides[seg] = sel.value;
     sel.disabled = true;
@@ -288,18 +311,21 @@ function bindDetail(el, i) {
 }
 
 function geneBox(label, h, seg) {
-  if (!h) return `<div class="gene"><div class="k">${label}</div><div class="v muted">–</div></div>`;
+  if (!h) return `<div class="gene"><div class="k">${label}</div><div class="v muted">not found</div></div>`;
   const ties = h.ties.filter((t) => t !== h.call);
   const func = h.functional === false ? ` <span class="badge bad" title="Non-functional in the reference set">ORF/P</span>` : "";
-  const alts = h.alternatives ?? [];
+  const alts = (h.alternatives ?? []).filter((a) => a.call !== h.call);
   const opts = [
-    h.forced ? `<option value="">↺ back to best hit (${esc(alts[0]?.call ?? "")})</option>` : "",
-    ...alts.map((a) => `<option value="${esc(a.call)}" ${a.call === h.call ? "selected" : ""}>${esc(a.call)} · ${pct(a.identity)} · score ${a.score}</option>`),
+    `<option value="__keep" selected>change…</option>`,
+    h.forced ? `<option value="">↺ back to best hit (${esc(h.alternatives?.[0]?.call ?? "")})</option>` : "",
+    ...alts.map((a) => `<option value="${esc(a.call)}">${esc(a.call)} · ${pct(a.identity)}</option>`),
   ];
-  if (!alts.some((a) => a.call === h.call)) opts.unshift(`<option selected>${esc(h.call)}</option>`);
-  return `<div class="gene ${h.forced ? "forced" : ""}"><div class="k"><span>${label}${h.forced ? ' <span class="badge neutral" title="Chosen by you, not the best hit">chosen</span>' : ""}</span><span>${pct(h.identity)} id · ${h.q_end - h.q_start} nt</span></div>
-    <select class="gene-pick v" data-seg="${seg}" title="Choose another germline allele">${opts.join("")}</select>${func}
-    ${ties.length ? `<div class="ties" title="Equally good alleles">= ${esc(ties.join(", "))}</div>` : ""}</div>`;
+  return `<div class="gene ${h.forced ? "forced" : ""}">
+    <div class="k"><span>${label}${h.forced ? ' <span class="badge neutral" title="Chosen by you, not the best hit">chosen</span>' : ""}</span>
+      ${alts.length || h.forced ? `<select class="gene-pick" data-seg="${seg}" title="Re-annotate against another allele">${opts.join("")}</select>` : ""}</div>
+    <div class="v">${esc(h.call)}${func}</div>
+    <div class="sub">${pct(h.identity)} identity · ${h.q_end - h.q_start} nt</div>
+    ${ties.length ? `<div class="ties" title="${esc(ties.join(", "))}">equally good: ${esc(ties.slice(0, 3).join(", "))}${ties.length > 3 ? ` +${ties.length - 3}` : ""}</div>` : ""}</div>`;
 }
 
 function summaryCard(r) {
@@ -326,7 +352,7 @@ function summaryCard(r) {
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}</li></ul>` : ""}
     ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
     <div class="cdr3-box">
-      <div class="stat"><span class="k">Junction (aa): CDR3 between the conserved C and W/F</span><span class="big">${junction}</span></div>
+      <div class="stat"><span class="k" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)">Junction (aa)</span><span class="big">${junction}</span></div>
       ${r.cdr3_aa ? `<div class="stat"><span class="k">CDR3 length</span><span class="v">${r.cdr3_aa.length} aa</span></div>` : ""}
       ${s ? `<div class="stat"><span class="k">V mutations (nt)</span><span class="v">${s.v_mutations} / ${s.v_aligned} · ${pct(s.v_frequency)}</span></div>
       <div class="stat"><span class="k">V mutations (aa)</span><span class="v">${s.v_aa_mutations} / ${s.v_aa_aligned} · ${pct(s.v_aa_frequency)}</span></div>` : ""}
@@ -529,11 +555,11 @@ function mutationsCard(r) {
     ? `<p class="muted" style="font-size:13px">Vernier residues: ${r.vernier.length}, changed from germline: ${vMuts.length ? `<span class="mono sev-medium">${vMuts.map((m) => `${m.from}${m.position || m.aa_index + 1}${m.to}`).join(" ")}</span>` : "none"}</p>`
     : "";
   const table = muts.length
-    ? `<div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Gene</th><th>Germline pos</th><th>Change</th><th>Type</th><th>Region</th><th>${esc(r.scheme.toUpperCase())}</th><th>aa</th></tr></thead><tbody>
+    ? `<details class="more-table"><summary>All ${muts.length} nucleotide mutation${muts.length === 1 ? "" : "s"}</summary><div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Gene</th><th>Germline pos</th><th>Change</th><th>Type</th><th>Region</th><th>${esc(r.scheme.toUpperCase())}</th><th>aa</th></tr></thead><tbody>
       ${muts.map((m) => `<tr><td>${m.segment}</td><td class="mono">${m.g_pos || ""}</td><td class="mono">${m.from}&gt;${m.to}</td>
         <td>${{ R: "replacement", S: "silent", I: "insertion", D: "deletion", "?": "?" }[m.kind]}</td>
         <td>${REGION_LABEL[m.region] ?? ""}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa_change)}</td></tr>`).join("")}
-      </tbody></table></div>`
+      </tbody></table></div></details>`
     : `<p class="empty">No mutations relative to the assigned germline.</p>`;
   return `<section class="card"><h3>Somatic mutations</h3>${rs}${aaList}${vernierNote}${table}</section>`;
 }
@@ -588,23 +614,26 @@ function hydroPlot(r) {
 function sequencesCard(r) {
   const items = [];
   const c = r.completed;
-  if (c) {
-    items.push(["completed", "Completed V(D)J (FR1 codon 1 → end of J)", c.nt, c.aa, c.notes.length ? c.notes.join("; ") : "Nothing missing: the query covers the full V(D)J."]);
-  }
-  if (r.germline_nt) items.push(["germline", "Germline-reverted (N/P nucleotides kept from query)", r.germline_nt, r.germline_translation, ""]);
-  for (const g of r.regions ?? []) items.push([g.name, REGION_LABEL[g.name], g.nt, g.aa, ""]);
+  const nt = r.input_type === "nt";
+  if (c) items.push(["completed", "Completed V(D)J", c.nt, c.aa, c.notes.length ? c.notes.join("; ") : "nothing missing: the read covers the full V(D)J"]);
+  if (r.germline_nt) items.push(["germline", "Germline-reverted", r.germline_nt, r.germline_translation, "V/D/J replaced by germline; N/P nucleotides kept from the read"]);
+  for (const g of r.regions ?? []) items.push([g.name, REGION_LABEL[g.name], g.nt, g.aa, g.partial ? "only partly in the read" : ""]);
   if (r.junction) items.push(["junction", "Junction", r.junction, r.junction_aa, ""]);
-  if (r.input_type === "nt") items.push(["input", r.rev_comp ? "Query (reverse complemented)" : "Query", r.sequence, r.aa, `translated from frame ${r.frame + 1}`]);
-  else items.push(["input", "Query", "", r.sequence, ""]);
+  if (nt) items.push(["input", r.rev_comp ? "Read (reverse complemented)" : "Read", r.sequence, r.aa, `translated in frame ${r.frame + 1}`]);
+  else items.push(["input", "Input protein", "", r.sequence, ""]);
+  const row = ([k, label, n, aa, note]) => `<details class="seqrow">
+    <summary><span class="name">${esc(label)}</span><span class="preview mono">${esc(aa || n)}</span>
+      <span class="btns">${n && nt ? `<button class="mini" data-copy="${k}:nt">copy nt</button>` : ""}${aa ? `<button class="mini" data-copy="${k}:aa">copy aa</button>` : ""}</span></summary>
+    <div class="full">${note ? `<small>${esc(note)}</small>` : ""}
+      ${n && nt ? `<div class="mono">${esc(n)}</div>` : ""}
+      ${aa ? `<div class="mono">${k === "completed" && c?.filled?.some(Boolean) ? filledAa(c) : esc(aa)}</div>` : ""}</div>
+  </details>`;
   return `<section class="card">
-    <div class="section-head"><h2>Sequences</h2>
-      <div class="actions">${c ? `<button type="button" data-dl="completed">Download completed FASTA</button>` : ""}
-      <button type="button" data-dl="airr">AIRR TSV</button></div></div>
-    <dl class="seqs">${items.map(([k, label, nt, aa, note]) => `
-      <dt>${esc(label)} ${nt ? `<button class="mini" data-copy="${k}:nt">copy nt</button>` : ""} ${aa ? `<button class="mini" data-copy="${k}:aa">copy aa</button>` : ""}</dt>
-      ${nt && r.input_type === "nt" ? `<dd>${esc(nt)}${note ? `<small>${esc(note)}</small>` : ""}</dd>` : ""}
-      ${aa ? `<dd>${k === "completed" && c?.filled?.some(Boolean) ? filledAa(c) : esc(aa)}${r.input_type !== "nt" && note ? `<small>${esc(note)}</small>` : ""}</dd>` : ""}`).join("")}
-    </dl></section>`;
+    <div class="section-head"><h2>Sequences &amp; downloads</h2>
+      <div class="actions">${c ? `<button type="button" data-dl="completed" title="FR1 codon 1 to the end of J, missing ends filled from germline">Completed FASTA</button>` : ""}
+      <button type="button" data-dl="airr">AIRR TSV</button><button type="button" data-dl="json">JSON</button></div></div>
+    <p class="muted hint">Click a row to see the full nucleotide and protein sequence.</p>
+    <div class="seqrows">${items.map(row).join("")}</div></section>`;
 }
 
 /** Completed protein with germline-filled residues shown faded. */
@@ -624,7 +653,8 @@ function bindCopy(el, r) {
     const g = r.regions.find((x) => x.name === k);
     return kind === "nt" ? g.nt : g.aa;
   };
-  el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+  el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async (e) => {
+    e.preventDefault();
     await navigator.clipboard.writeText(lookup(b.dataset.copy));
     const t = b.textContent;
     b.textContent = "copied";
@@ -632,6 +662,7 @@ function bindCopy(el, r) {
   }));
   el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.dl === "completed") download(`${safe(r.id)}_completed.fasta`, completedFasta([r]));
+    else if (b.dataset.dl === "json") download(`${safe(r.id)}.json`, JSON.stringify(r, null, 1), "application/json");
     else download(`${safe(r.id)}_airr.tsv`, airrTsv([r]));
   }));
 }

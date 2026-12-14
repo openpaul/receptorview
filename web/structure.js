@@ -94,21 +94,22 @@ function plan(results, i, partner) {
   if (partner != null) chains.push({ idx: partner, r: results[partner] });
   chains.sort((a, b) => (roleOf(a.r) === "H" ? 0 : 1) - (roleOf(b.r) === "H" ? 0 : 1));
   chains.forEach((c, n) => { c.id = n === 0 && roleOf(c.r) === "H" ? "H" : "L"; c.domain = domainOf(c.r); });
-  const warnings = [];
+  const warnings = []; // shown only when nothing can be modelled
+  const info = [];
   let model = null;
   if (kindOf(r) === "tcr") {
     if (chains.length === 2) {
       model = "tcr";
-      if (chains.some((c) => ["TRG", "TRD"].includes(locusOf(c.r)))) warnings.push("TCRBuilder2+ was trained on αβ TCRs; γδ models are less reliable.");
-    } else warnings.push("A TCR model needs both chains: choose the partner chain.");
+      if (chains.some((c) => ["TRG", "TRD"].includes(locusOf(c.r)))) info.push("TCRBuilder2+ was trained on αβ TCRs; γδ models are less reliable.");
+    } else warnings.push("A TCR structure needs both chains: add or choose the partner chain.");
   } else if (chains.length === 2) model = "antibody";
   else if (roleOf(r) === "H") {
     model = "nanobody";
-    warnings.push("No light chain: modelled as a single-domain antibody (NanoBodyBuilder2). Choose a light chain for a paired Fv.");
-  } else warnings.push("A light chain alone cannot be modelled: choose a heavy-chain partner.");
+    info.push("heavy chain only, so it is modelled as a single domain; add a light chain for the paired Fv");
+  } else warnings.push("A light chain alone cannot be modelled: add or choose a heavy-chain partner.");
   const filled = chains.reduce((a, c) => a + c.domain.filter((x) => x.filled).length, 0);
-  if (filled) warnings.push(`${filled} residue${filled === 1 ? "" : "s"} come from the germline, not the read (shown faded).`);
-  return { chains, model, warnings };
+  if (filled) info.push(`${filled} residue${filled === 1 ? " comes" : "s come"} from the germline (shown faded)`);
+  return { chains, model, warnings, info };
 }
 
 // ---------- card ----------
@@ -127,14 +128,15 @@ export function structureCard(results, i) {
     const x = results[j];
     return `<option value="${j}" ${j === st.partner ? "selected" : ""}>${esc(x.id)} · ${esc(locusOf(x))} · ${esc(x.cdr3_aa ?? "")}</option>`;
   })];
+  const what = p.model ? `${p.chains.map((c) => `${esc(locusOf(c.r))} ${esc(c.r.id)}`).join(" + ")} · ${MODEL_LABEL[p.model]}${p.info.length ? ` · ${esc(p.info.join("; "))}` : ""}` : "";
   return `<section class="card structure" data-i="${i}">
     <div class="section-head"><h2>3D structure</h2>
       <div class="actions">
-        <label>Partner chain <select class="st-partner">${opts.join("")}</select></label>
-        <button type="button" class="primary st-run" ${p.model ? "" : "disabled"}>Predict structure</button>
+        ${cands.length ? `<label>Partner chain <select class="st-partner">${opts.join("")}</select></label>` : ""}
+        <button type="button" class="st-run ${p.model ? "primary" : ""}" ${p.model ? "" : "disabled"}>Predict structure</button>
       </div></div>
-    <p class="muted st-info">${p.model ? `${MODEL_LABEL[p.model]} (ImmuneBuilder) · ${p.chains.map((c) => `${c.id}: ${esc(c.r.id)} (${c.domain.length} aa)`).join(" · ")} · runs in this browser; the model (20 MB) is downloaded once and cached.` : ""}</p>
-    ${p.warnings.map((w) => `<p class="st-warn">${esc(w)}</p>`).join("")}
+    <p class="muted st-info">${p.model ? `${what}. Runs in your browser; the model (20 MB) downloads once and is cached.` : ""}</p>
+    ${p.warnings.map((w) => `<p class="muted">${esc(w)}</p>`).join("")}
     <div class="st-status muted" role="status"></div>
     <div class="st-body hidden">
       <div class="st-viewer"></div>
@@ -165,7 +167,7 @@ export function bindStructure(el, results, i, onPartnerChange) {
   const card = el.querySelector("section.structure");
   if (!card) return;
   const st = state.get(i);
-  card.querySelector(".st-partner").addEventListener("change", (e) => {
+  card.querySelector(".st-partner")?.addEventListener("change", (e) => {
     st.partner = e.target.value === "" ? null : +e.target.value;
     st.prediction = null;
     onPartnerChange();
