@@ -26,7 +26,8 @@ fn summary(r: &refs::Refs) -> String {
     for a in &r.alleles {
         *m.entry(a.locus.clone()).or_default().entry(format!("{:?}", a.segment)).or_default() += 1;
     }
-    serde_json::json!({ "info": r.info, "counts": m }).to_string()
+    let builtins: Vec<_> = refs::BUILTINS.iter().map(|b| serde_json::json!({ "id": b.0, "name": b.1 })).collect();
+    serde_json::json!({ "info": r.info, "counts": m, "builtins": builtins }).to_string()
 }
 
 /// Replace the germline reference with a custom FASTA / TSV (see `refs::parse_custom`).
@@ -35,6 +36,15 @@ fn summary(r: &refs::Refs) -> String {
 pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
     let r = refs::parse_custom(text, name).map_err(|e| JsError::new(&e))?;
     refs::set_reference(Some(r));
+    Ok(reference_summary())
+}
+
+/// Switch to a built-in reference set (`human`, `mouse_c57bl6`, `mouse_balbc`).
+#[wasm_bindgen]
+pub fn use_builtin(id: &str) -> Result<String, JsError> {
+    if !refs::use_builtin(id) {
+        return Err(JsError::new(&format!("unknown reference {id}")));
+    }
     Ok(reference_summary())
 }
 

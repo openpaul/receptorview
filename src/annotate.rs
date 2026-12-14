@@ -21,7 +21,13 @@ const SHORT_V: usize = 60;
 /// About 15 matching nt net; short reads (e.g. 100 bp of FR3-CDR3-FR4) carry little V.
 const MIN_V_SCORE: i32 = 60;
 const MIN_J_SCORE: i32 = 35;
-const NO_V: &str = "No V gene found. The sequence needs to cover part of a V gene (about 60 nt, or less with the J gene after it).";
+/// A short V hit that stands on its own
+const SOLID_V_LEN: usize = 40;
+const SOLID_V_IDENTITY: f64 = 0.9;
+/// A J hit that can vouch for a short V hit
+const SOLID_J_LEN: usize = 18;
+const SOLID_J_IDENTITY: f64 = 0.8;
+const NO_V: &str = "No V gene found. The sequence needs to cover part of a V gene (about 40 nt or more, or less with the J gene after it).";
 /// At least ~12 matching nt of constant gene, starting near its 5' end
 const MIN_C_SCORE: i32 = 55;
 const MIN_C_LEN: usize = 12;
@@ -482,9 +488,12 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     let j = pick(&q[j_from..], &j_hits, ov.j.as_deref())
         .filter(|h| ov.j.is_some() || h.score >= MIN_J_SCORE)
         .map(|h| offset_hit(h, j_from));
-    // A short V hit is only believable with a J gene behind it: 15-20 nt can match a V
-    // gene by chance (e.g. in a primer or a repeat).
-    if v_len < SHORT_V && j.is_none() && ov.v.is_none() {
+    // A short V hit is only believable with a convincing J gene behind it: 10-25 nt can match
+    // a V gene by chance (a primer, a repeat, or a TCR read against an antibody-only set), and
+    // so can 10-15 nt of J.
+    let solid_j = j.as_ref().is_some_and(|j| j.q_end - j.q_start >= SOLID_J_LEN && j.identity >= SOLID_J_IDENTITY);
+    let solid_v = v_len >= SOLID_V_LEN && v.identity >= SOLID_V_IDENTITY;
+    if v_len < SHORT_V && !solid_v && !solid_j && ov.v.is_none() && ov.j.is_none() {
         out.notes.clear();
         out.locus = None;
         out.error = Some(NO_V.into());
@@ -891,8 +900,10 @@ fn isotype(ties: &[String]) -> String {
             "IGHD" => "IgD".into(),
             "IGHE" => "IgE".into(),
             "IGHG4D" => "IgG4".into(),
+            // mouse: C57BL/6 IgG2c and BALB/c IgG2a are allelic; only Ighg2c is in GRCm39
+            "IGHG2C" => "IgG2a/c".into(),
             "IGKC" => "κ".into(),
-            g if g.starts_with("IGHG") => format!("IgG{}", &g[4..]),
+            g if g.starts_with("IGHG") => format!("IgG{}", g[4..].to_lowercase()),
             g if g.starts_with("IGHA") => format!("IgA{}", &g[4..]),
             g if g.starts_with("IGLC") => format!("λ ({g})"),
             g => g.to_string(),

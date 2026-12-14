@@ -1,4 +1,4 @@
-//! Embedded human germline references (see scripts/fetch_refs.py).
+//! Embedded germline references: human, mouse C57BL/6 and BALB/c (see scripts/fetch_refs.py).
 
 use crate::seq::translate;
 use std::collections::HashMap;
@@ -52,27 +52,60 @@ pub struct RefInfo {
 
 pub const K: usize = 10;
 
-static DATA: &str = include_str!("../data/references/human.tsv");
-static BUILTIN: OnceLock<Refs> = OnceLock::new();
-/// A loaded reference set replacing the built-in one. Sets are leaked: swaps are rare and an
-/// annotation may still hold `&'static` alleles of the previous set.
+/// Built-in sets: id, display name, species, sources, data (see scripts/fetch_refs.py).
+const MOUSE_SOURCES: &str = "IG V/D/J: OGRDB / AIRR-C mouse sets (CC BY 4.0), OGRDB allele labels; \
+                             C genes: Ensembl GRCm39 (C57BL/6J). No TCR genes.";
+pub const BUILTINS: [(&str, &str, &str, &str, &str); 3] = [
+    (
+        "human",
+        "Human",
+        "Homo sapiens",
+        "IG V/D/J/IGHC: OGRDB / AIRR-C (CC BY 4.0); TR V/D/J: KI TCR database (Corcoran et al. 2023); \
+         IGKC/IGLC/TR C: Ensembl GRCh38",
+        include_str!("../data/references/human.tsv"),
+    ),
+    ("mouse_c57bl6", "Mouse C57BL/6 (antibodies only)", "Mus musculus C57BL/6", MOUSE_SOURCES, include_str!("../data/references/mouse_c57bl6.tsv")),
+    ("mouse_balbc", "Mouse BALB/c (antibodies only)", "Mus musculus BALB/c", MOUSE_SOURCES, include_str!("../data/references/mouse_balbc.tsv")),
+];
+static LOADED: [OnceLock<Refs>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+/// A reference set replacing the default (human) one. Custom sets are leaked: swaps are rare
+/// and an annotation may still hold `&'static` alleles of the previous set.
 static CURRENT: RwLock<Option<&'static Refs>> = RwLock::new(None);
 
-pub fn builtin() -> &'static Refs {
-    BUILTIN.get_or_init(|| {
-        let mut r = Refs::parse(DATA);
+/// A built-in set by id, parsed on first use.
+pub fn builtin_set(id: &str) -> Option<&'static Refs> {
+    let k = BUILTINS.iter().position(|b| b.0 == id)?;
+    let (id, name, species, sources, data) = BUILTINS[k];
+    Some(LOADED[k].get_or_init(|| {
+        let mut r = Refs::parse(data);
         r.info = RefInfo {
-            id: "human".into(),
-            name: "Human (built-in)".into(),
-            species: "Homo sapiens".into(),
-            sources: "IG V/D/J/IGHC: OGRDB / AIRR-C (CC BY 4.0); TR V/D/J: KI TCR database (Corcoran et al. 2023); \
-                      IGKC/IGLC/TR C: Ensembl GRCh38"
-                .into(),
+            id: id.into(),
+            name: name.into(),
+            species: species.into(),
+            sources: sources.into(),
             builtin: true,
             skipped: Vec::new(),
         };
         r
-    })
+    }))
+}
+
+/// The default (human) set.
+pub fn builtin() -> &'static Refs {
+    builtin_set("human").unwrap()
+}
+
+/// Switch to a built-in set; false if there is none with that id.
+pub fn use_builtin(id: &str) -> bool {
+    match builtin_set(id) {
+        Some(r) => {
+            if let Ok(mut c) = CURRENT.write() {
+                *c = if id == "human" { None } else { Some(r) };
+            }
+            true
+        }
+        None => false,
+    }
 }
 
 /// The reference set in use.
