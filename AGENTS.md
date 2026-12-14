@@ -142,8 +142,17 @@ references.
    - Weights: Zenodo 7258553 / 10892159, CC BY 4.0. Code: BSD-3. The script pins
      ImmuneBuilder commit `0df4e2ad82a1aa60f37ea9dae335d1198159ef78`. It currently takes a
      source directory; make it download that commit itself.
+   - weights should download user side and be cached in the browser, not bundled with the WASM. The user can delete them to free
+     space.
 
-   Remaining 3D work:
+   **Status (2026-12-14):** export script, `pixi run vendor`, `pixi run -e models models`, CI
+   steps, `web/structure-worker.js` (ORT, Cache API, delete button) and `web/structure.js`
+   (partner choice, 3Dmol viewer, region colours, faded germline residues, click/drag
+   selection strip, overlays, PDB/PNG export) are written and committed, but **not yet
+   tested in a browser**. Next: run Playwright on the trastuzumab pair and on a fragment,
+   fix what breaks, then README/footer credits for ImmuneBuilder, ONNX Runtime and 3Dmol.
+
+   Remaining 3D work (original plan):
    - **Build assets, kept out of git:**
      - `pixi run models`: a pixi feature environment with pytorch, onnx and onnxruntime
        (osx-arm64, linux-64, linux-aarch64), writing `web/models/*.onnx` and
