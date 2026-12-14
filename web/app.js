@@ -525,8 +525,15 @@ function sequencesCard(r) {
     <dl class="seqs">${items.map(([k, label, nt, aa, note]) => `
       <dt>${esc(label)} ${nt ? `<button class="mini" data-copy="${k}:nt">copy nt</button>` : ""} ${aa ? `<button class="mini" data-copy="${k}:aa">copy aa</button>` : ""}</dt>
       ${nt && r.input_type === "nt" ? `<dd>${esc(nt)}${note ? `<small>${esc(note)}</small>` : ""}</dd>` : ""}
-      ${aa ? `<dd>${esc(aa)}${r.input_type !== "nt" && note ? `<small>${esc(note)}</small>` : ""}</dd>` : ""}`).join("")}
+      ${aa ? `<dd>${k === "completed" && c?.filled?.some(Boolean) ? filledAa(c) : esc(aa)}${r.input_type !== "nt" && note ? `<small>${esc(note)}</small>` : ""}</dd>` : ""}`).join("")}
     </dl></section>`;
+}
+
+/** Completed protein with germline-filled residues shown faded. */
+function filledAa(c) {
+  const n = c.filled.filter(Boolean).length;
+  return [...c.aa].map((x, i) => (c.filled[i] ? `<span class="filled">${esc(x)}</span>` : esc(x))).join("") +
+    `<small>${n} of ${c.aa.length} residues (faded) come from the germline, not the read</small>`;
 }
 
 function bindCopy(el, r) {

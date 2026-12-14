@@ -273,3 +273,4 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 .pair-chain + .pair-chain { margin-top: 0.4rem; }
 .pair-chain:hover { outline: 1px solid var(--accent); }
 .big-cdr3 { font-weight: 600; font-size: 14px; word-break: break-all; }
+.filled { color: var(--muted); opacity: 0.55; }
