@@ -2,3 +2,4 @@
 pub mod seq;
 pub mod align;
 pub mod refs;
+pub mod props;
