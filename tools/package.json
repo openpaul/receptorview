@@ -1,0 +1,16 @@
+{
+  "name": "receptorview-vendor",
+  "private": true,
+  "description": "Third-party browser libraries copied into web/vendor by `pixi run vendor`",
+  "type": "module",
+  "scripts": {
+    "vendor": "node vendor.mjs"
+  },
+  "dependencies": {
+    "3dmol": "3.0.0",
+    "esbuild": "0.28.2",
+    "hyparquet": "1.35.1",
+    "hyparquet-compressors": "1.1.5",
+    "onnxruntime-web": "1.31.1"
+  }
+}
