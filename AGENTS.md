@@ -98,10 +98,17 @@ references.
 
 ## Design notes
 
+- **Rust vs JS:** all logic is in Rust. The worker holds the page's state (`session.rs`:
+  records, allele choices, results); `lib.rs` exports functions that return JSON, and
+  `worker.js` calls them by name. `view.rs` returns ready-to-draw data (alignment blocks as
+  cells with text, class and tooltip); `app.js` only turns it into HTML and handles events.
+  JS keeps what needs the browser: files, downloads, localStorage, Parquet (hyparquet),
+  onnxruntime-web and 3Dmol.js. Don't add parsing or computation to the JS.
+
 - **Short reads / filled bases:** the V(D)J is completed from germline, the completed
   protein is numbered, and `Completion.numbering` / `aa_offset` / `filled` map it back to
-  the read. The alignment adds the filled bases as faded lower-case columns (built in JS from
-  `completed`), so numbering starts at IMGT 1. The region strip shows the whole domain, with
+  the read. The alignment adds the filled bases as faded lower-case columns (built in
+  `view.rs` from `completed`), so numbering starts at IMGT 1. The region strip shows the whole domain, with
   partly covered or absent regions hatched.
 - **V acceptance:** score ≥ 60 (short reads), and hits under 150 need ≥ 80% identity.
   Unrelated genes align over 35–45 nt at 60–71%; VRC01-like 30% SHM still passes (tests
@@ -109,7 +116,7 @@ references.
 - **C genes:** the first 450 nt of each constant gene (`data/references/human.tsv`, segment
   `C`). IGHC comes from OGRDB, the rest from the Ensembl canonical CDS (the leading `N` of
   the split codon is stripped). A hit must start within 12 nt of the C gene's 5′ end.
-  Isotype labels: `isotype()` in `annotate.rs`.
+  Isotype labels: `isotype()` in `src/annotate/complete.rs`.
 - **Adapters:** `src/adapters.rs` checks the flanks outside V…J/C on both strands (≥ 12
   matching nt, ≥ 85% identity) plus poly-A/T runs of ≥ 10.
 - **References:** `refs()` returns the loaded set (`RwLock<Option<&'static Refs>>`, leaked

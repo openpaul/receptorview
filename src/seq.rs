@@ -83,13 +83,13 @@ pub fn parse_fasta(text: &str) -> Vec<(String, String)> {
             out.last_mut().unwrap().1.push_str(line);
         }
     }
+    out.retain(|(_, s)| !s.trim().is_empty());
     let n = out.len();
     for (i, (id, _)) in out.iter_mut().enumerate() {
         if id.is_empty() {
             *id = if n > 1 { format!("query_{}", i + 1) } else { "query".into() };
         }
     }
-    out.retain(|(_, s)| !s.trim().is_empty());
     out
 }
 

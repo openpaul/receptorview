@@ -81,10 +81,14 @@ is installed system-wide.
 | --- | --- |
 | `src/align.rs` | Smith–Waterman with affine gaps |
 | `src/refs.rs` | Embedded germlines, k-mer index, V/J anchors |
-| `src/annotate.rs` | The pipeline: orientation, V(D)J, numbering, mutations, completion |
+| `src/annotate/` | The pipeline: orientation, gene assignment (`assign.rs`), numbering, mutations, germline completion and isotype (`complete.rs`) |
 | `src/props.rs` | Physicochemical properties and liability motifs |
-| `src/formats.rs` | Excel (calamine) and ABIF `.ab1` readers |
-| `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker, `structure.js` + `structure-worker.js` for 3D) |
+| `src/input.rs`, `src/formats.rs` | Pasted text and files → records: FASTA, CSV/TSV, Excel (calamine), ABIF `.ab1` |
+| `src/view.rs` | What the page draws: table rows, pairs, alignment cells, region strip, hydropathy, sequence list |
+| `src/structure.rs` | 3D: chains and model to use, PDB writer |
+| `src/export.rs` | AIRR TSV and completed FASTA |
+| `src/session.rs`, `src/lib.rs` | The page's state (input, allele choices, results) and the WASM API |
+| `web/` | Static site: `app.js` (events and HTML only), `worker.js` (runs the WASM), `structure.js` + `structure-worker.js` (3Dmol viewer, ImmuneBuilder on onnxruntime-web) |
 | `tools/` | Pinned npm packages and `vendor.mjs`, which fills `web/vendor/` (hyparquet, onnxruntime-web, 3Dmol.js) |
 | `scripts/export_models.py` | ImmuneBuilder → ONNX export (atom building inside the graph), parity-checked against PyTorch |
 | `data/references/*.tsv` | Built-in germline sets (human, mouse_c57bl6, mouse_balbc), regenerate with `python scripts/fetch_refs.py`. Columns: locus, segment, allele, functional (1/0/?), sequence; the same format loads as a custom reference |

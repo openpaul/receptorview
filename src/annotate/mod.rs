@@ -1,0 +1,521 @@
+//! The annotation pipeline: orientation, V(D)J assignment, alignment, numbering, mutations.
+
+mod assign;
+mod complete;
+mod mutations;
+mod numbering;
+
+use crate::align::{Aln, NT, NT_UNGAPPED};
+use crate::props::{Liability, Properties};
+use crate::refs::{refs, Segment};
+use crate::seq::{clean, revcomp, translate, Kind};
+use assign::{assign_v, offset_hit, pick, score_all, Trim};
+use complete::{complete, isotype};
+use numbering::{chain_of, finish_numbering, ALL_CHAINS};
+use immunum::{Chain, Scheme};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+pub use numbering::region_label;
+
+/// Below this many aligned V nucleotides, similar V genes cannot be told apart reliably.
+const SHORT_V: usize = 60;
+const MIN_J_SCORE: i32 = 35;
+/// A short V hit that stands on its own
+const SOLID_V_LEN: usize = 40;
+const SOLID_V_IDENTITY: f64 = 0.9;
+/// A J hit that can vouch for a short V hit
+const SOLID_J_LEN: usize = 18;
+const SOLID_J_IDENTITY: f64 = 0.8;
+pub(crate) const NO_V: &str = "No V gene found. The sequence needs to cover part of a V gene (about 40 nt or more, or less with the J gene after it).";
+/// At least ~12 matching nt of constant gene, starting near its 5' end
+const MIN_C_SCORE: i32 = 55;
+const MIN_C_LEN: usize = 12;
+const MIN_D_MATCHES: usize = 5;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GeneHit {
+    pub call: String,
+    /// Alleles with the same best score (including `call`)
+    pub ties: Vec<String>,
+    pub score: i32,
+    pub identity: f64,
+    /// 0-based, end-exclusive, query coordinates (oriented sequence)
+    pub q_start: usize,
+    pub q_end: usize,
+    /// 0-based, end-exclusive, germline coordinates
+    pub g_start: usize,
+    pub g_end: usize,
+    pub germline_length: usize,
+    pub functional: Option<bool>,
+    /// The user chose this allele instead of the best hit
+    pub forced: bool,
+    /// Best-scoring alleles for this segment (for choosing another germline)
+    pub alternatives: Vec<Alternative>,
+    #[serde(skip)]
+    pub aln: Option<Aln>,
+    #[serde(skip)]
+    pub allele: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Alternative {
+    pub call: String,
+    pub score: i32,
+    pub identity: f64,
+    /// aligned length in nt
+    pub length: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Column {
+    /// query base or '-'
+    pub q: char,
+    /// germline base, '-' (gap) or ' ' (no germline: flank or N nucleotides)
+    pub g: char,
+    /// '5', 'V', 'N', 'D', 'J', '3'
+    pub s: char,
+    /// index into the oriented query, -1 for a deletion
+    pub i: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RegionSpan {
+    pub name: String,
+    /// residue range in `aa` (0-based, end-exclusive)
+    pub aa_start: usize,
+    pub aa_end: usize,
+    /// nucleotide range in `sequence`
+    pub nt_start: usize,
+    pub nt_end: usize,
+    pub aa: String,
+    pub nt: String,
+    /// The read covers only part of this region
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Mutation {
+    pub segment: char,
+    /// index into the oriented query (-1 for deletions)
+    pub q_pos: i64,
+    /// 1-based germline position
+    pub g_pos: usize,
+    pub from: char,
+    pub to: char,
+    /// 'R' replacement, 'S' silent, 'I' insertion, 'D' deletion, '?' undetermined
+    pub kind: char,
+    pub region: String,
+    pub position: String,
+    pub aa_change: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AaMutation {
+    pub aa_index: usize,
+    pub position: String,
+    pub region: String,
+    pub from: char,
+    pub to: char,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Shm {
+    pub v_mutations: usize,
+    pub v_aligned: usize,
+    pub v_frequency: f64,
+    pub v_aa_mutations: usize,
+    pub v_aa_aligned: usize,
+    pub v_aa_frequency: f64,
+    pub r_cdr: usize,
+    pub s_cdr: usize,
+    pub r_fr: usize,
+    pub s_fr: usize,
+    pub insertions: usize,
+    pub deletions: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Numbered {
+    pub aa_index: usize,
+    pub position: String,
+    pub region: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Completion {
+    pub nt: String,
+    pub aa: String,
+    pub added_5prime: usize,
+    pub added_3prime: usize,
+    pub trimmed_5prime: usize,
+    pub trimmed_3prime: usize,
+    /// Per residue of `aa`: filled in from germline (true) or present in the read (false)
+    pub filled: Vec<bool>,
+    /// The numbered variable domain within `aa` (end-exclusive)
+    pub domain_start: usize,
+    pub domain_end: usize,
+    /// Index in `aa` of the read's first translated residue (`Annotation.aa[0]`); may be negative
+    pub aa_offset: i64,
+    /// Numbering of `aa` (indices into `aa`), including germline-filled residues
+    pub numbering: Vec<Numbered>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Annotation {
+    pub id: String,
+    /// Extra columns from the input: cell_id, clone_id, sample, input_locus
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, String>,
+    /// Name of the germline reference set used
+    pub reference: String,
+    pub input_type: String,
+    pub sequence: String,
+    pub rev_comp: bool,
+    pub locus: Option<String>,
+    pub chain: Option<String>,
+    pub v: Option<GeneHit>,
+    pub d: Option<GeneHit>,
+    pub j: Option<GeneHit>,
+    /// Constant gene the read runs into after J
+    pub c: Option<GeneHit>,
+    /// Adapters, primers and poly-A/T found outside the V(D)J(C)
+    pub adapters: Vec<crate::adapters::AdapterHit>,
+    /// Isotype / constant region from `c` (IgG1, IgA2, κ, λ, TRBC1 …), "IgG (IgG1/IgG3)" if unresolved
+    pub isotype: Option<String>,
+    /// nt offset of the first codon in `sequence`
+    pub frame: usize,
+    pub aa: String,
+    pub productive: Option<bool>,
+    pub vj_in_frame: Option<bool>,
+    pub stop_codon: Option<bool>,
+    pub conserved_cys: Option<bool>,
+    pub conserved_trp_phe: Option<bool>,
+    pub scheme: String,
+    pub numbering: Vec<Numbered>,
+    pub numbering_confidence: Option<f32>,
+    pub regions: Vec<RegionSpan>,
+    pub junction: Option<String>,
+    pub junction_aa: Option<String>,
+    /// Junction residues taken from the germline because the read does not cover them
+    pub junction_filled: usize,
+    pub cdr3: Option<String>,
+    pub cdr3_aa: Option<String>,
+    pub alignment: Vec<Column>,
+    pub germline_aa: Vec<Option<char>>,
+    pub mutations: Vec<Mutation>,
+    pub aa_mutations: Vec<AaMutation>,
+    pub shm: Option<Shm>,
+    pub germline_nt: Option<String>,
+    pub germline_translation: Option<String>,
+    pub completed: Option<Completion>,
+    pub properties: Option<Properties>,
+    pub liabilities: Vec<Liability>,
+    /// Residue indices (into `aa`) of Vernier-zone positions (antibodies only)
+    pub vernier: Vec<usize>,
+    pub notes: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// Alleles the user chose instead of the best hits, by segment.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct Overrides {
+    #[serde(default)]
+    pub v: Option<String>,
+    #[serde(default)]
+    pub d: Option<String>,
+    #[serde(default)]
+    pub j: Option<String>,
+    #[serde(default)]
+    pub c: Option<String>,
+}
+
+pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
+    annotate_record_with(id, raw, scheme_name, &Overrides::default())
+}
+
+pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrides) -> Annotation {
+    let (seq, kind) = clean(raw);
+    let mut out = Annotation { id: id.to_string(), reference: refs().info.name.clone(), ..Default::default() };
+    let scheme: Scheme = scheme_name.parse().unwrap_or(Scheme::IMGT);
+    out.scheme = format!("{scheme:?}").to_lowercase();
+    if seq.is_empty() {
+        out.error = Some("empty sequence".into());
+        return out;
+    }
+    match kind {
+        Kind::Protein => annotate_protein(out, seq, scheme),
+        Kind::Nucleotide => annotate_nt(out, seq, scheme, ov),
+    }
+}
+
+fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation {
+    out.input_type = "aa".into();
+    out.aa = String::from_utf8_lossy(&seq).into_owned();
+    out.sequence = out.aa.clone();
+    out.notes.push("Protein input: gene assignment and mutation analysis need a nucleotide sequence.".into());
+    finish_numbering(&mut out, &ALL_CHAINS, scheme, None, None, 0);
+    if out.numbering.is_empty() {
+        out.error = Some("Not recognised as an antibody or TCR variable domain: the protein could not be numbered.".into());
+    }
+    out
+}
+
+fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides) -> Annotation {
+    out.input_type = "nt".into();
+    let r = refs();
+    // orientation: whichever strand shares more V k-mers
+    let rc = revcomp(&seq);
+    let fwd_best = r.v_candidates(&seq).first().map_or(0, |c| c.1);
+    let rev_best = r.v_candidates(&rc).first().map_or(0, |c| c.1);
+    let (q, is_rc) = if rev_best > fwd_best { (rc, true) } else { (seq, false) };
+    out.rev_comp = is_rc;
+    out.sequence = String::from_utf8_lossy(&q).into_owned();
+
+    let Some(v) = assign_v(&q, ov.v.as_deref()) else {
+        out.error = Some(match &ov.v {
+            Some(f) => format!("chosen V allele {f} not found"),
+            None => NO_V.into(),
+        });
+        out.aa = translate(&q, 0);
+        return out;
+    };
+    let v_allele = &r.alleles[v.allele];
+    let locus = v_allele.locus.clone();
+    let v_len = v.q_end - v.q_start;
+    if v_len < SHORT_V {
+        out.notes.push(format!(
+            "Only {v_len} nt of V aligned: the V gene call is uncertain ({} equally good alleles, see the alternatives).",
+            v.ties.len()
+        ));
+    }
+    out.locus = Some(locus.clone());
+
+    // J: search downstream of the V alignment (allowing a little overlap)
+    let j_from = v.q_end.saturating_sub(20);
+    let j_hits = score_all(&q[j_from..], r.of(&locus, Segment::J), &NT, Trim::Start);
+    let j = pick(&q[j_from..], &j_hits, ov.j.as_deref())
+        .filter(|h| ov.j.is_some() || h.score >= MIN_J_SCORE)
+        .map(|h| offset_hit(h, j_from));
+    // A short V hit is only believable with a convincing J gene behind it: 10-25 nt can match
+    // a V gene by chance (a primer, a repeat, or a TCR read against an antibody-only set), and
+    // so can 10-15 nt of J.
+    let solid_j = j.as_ref().is_some_and(|j| j.q_end - j.q_start >= SOLID_J_LEN && j.identity >= SOLID_J_IDENTITY);
+    let solid_v = v_len >= SOLID_V_LEN && v.identity >= SOLID_V_IDENTITY;
+    if v_len < SHORT_V && !solid_v && !solid_j && ov.v.is_none() && ov.j.is_none() {
+        out.notes.clear();
+        out.locus = None;
+        out.error = Some(NO_V.into());
+        out.aa = translate(&q, 0);
+        return out;
+    }
+
+    // D: between V and J
+    let d = if matches!(locus.as_str(), "IGH" | "TRB" | "TRD") {
+        let d_from = v.q_end;
+        let d_to = j.as_ref().map_or(q.len(), |j| j.q_start.max(d_from));
+        if d_to > d_from {
+            let sub = &q[d_from..d_to];
+            let d_hits = score_all(sub, r.of(&locus, Segment::D), &NT_UNGAPPED, Trim::None);
+            pick(sub, &d_hits, ov.d.as_deref())
+                .filter(|h| ov.d.is_some() || h.aln.as_ref().map_or(0, |a| a.matches(sub, &r.alleles[h.allele].seq).0) >= MIN_D_MATCHES)
+                .map(|h| offset_hit(h, d_from))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    // C: the constant gene a read may run into after J (10x, RACE and full-length reads)
+    let c = j.as_ref().and_then(|j| {
+        let from = j.q_end;
+        if q.len() < from + MIN_C_LEN {
+            return None;
+        }
+        let sub = &q[from..];
+        let hits = score_all(sub, r.of(&locus, Segment::C), &NT, Trim::None);
+        pick(sub, &hits, ov.c.as_deref())
+            // must start close to the beginning of the C gene, right after J
+            .filter(|h| ov.c.is_some() || (h.score >= MIN_C_SCORE && h.g_start <= 12 && h.q_start <= 30))
+            .map(|h| offset_hit(h, from))
+    });
+
+    // germline base per query position, plus alignment columns
+    let n = q.len();
+    let (mut cols, gmap) = columns(&q, &v, d.as_ref(), j.as_ref(), c.as_ref());
+
+    // library adapters, primers and poly-A/T outside the V(D)J(C)
+    let end3 = c.as_ref().map(|c| c.q_end).or(j.as_ref().map(|j| j.q_end)).unwrap_or(v.q_end);
+    let mut adapters = crate::adapters::find(&q, 0, v.q_start, "5'");
+    adapters.extend(crate::adapters::find(&q, end3, n, "3'"));
+    for h in &adapters {
+        for col in cols.iter_mut().filter(|c| c.i >= h.q_start as i64 && c.i < h.q_end as i64 && matches!(c.s, '5' | '3')) {
+            col.s = 'A';
+        }
+        out.notes.push(format!(
+            "{} end: {} ({} nt{}{}).",
+            if h.side == "5'" { "5′" } else { "3′" },
+            h.name,
+            h.q_end - h.q_start,
+            if h.identity < 1.0 { format!(", {:.0}% identity", 100.0 * h.identity) } else { String::new() },
+            if h.reverse { ", reverse complement" } else { "" }
+        ));
+    }
+    out.adapters = adapters;
+
+    // reading frame from the V alignment's 3' end (closest to the junction)
+    let frame_at = |qpos: usize, gpos: usize| (qpos + 3 - gpos % 3) % 3;
+    let v_pairs = v.aln.as_ref().unwrap().pairs();
+    let last_m = v_pairs.iter().rev().find_map(|p| match p {
+        (Some(a), Some(b)) => Some((*a, *b)),
+        _ => None,
+    });
+    let first_m = v_pairs.iter().find_map(|p| match p {
+        (Some(a), Some(b)) => Some((*a, *b)),
+        _ => None,
+    });
+    let frame = last_m.map_or(0, |(a, b)| frame_at(a, b));
+    if let (Some((a, b)), Some(_)) = (first_m, last_m) {
+        if frame_at(a, b) != frame {
+            out.notes.push("Frameshift inside the V gene (indel not a multiple of 3).".into());
+        }
+    }
+    out.frame = frame;
+    out.aa = translate(&q, frame);
+
+    // in-frame J: the J anchor maps onto a codon start in our frame
+    let j_anchor_q = j.as_ref().and_then(|j| {
+        let anchor = r.alleles[j.allele].anchor?;
+        j.aln.as_ref().unwrap().pairs().iter().find_map(|p| match p {
+            (Some(a), Some(b)) if *b == anchor => Some(*a),
+            _ => None,
+        })
+    });
+    if j.is_some() {
+        out.vj_in_frame = Some(j_anchor_q.map_or(false, |p| p >= frame && (p - frame) % 3 == 0));
+    }
+
+    out.v = Some(v.clone());
+    out.d = d.clone();
+    out.j = j.clone();
+    out.isotype = c.as_ref().map(|c| isotype(&c.ties));
+    out.c = c;
+
+    // numbering on the translated query, restricted to the V gene's chain
+    let chains: Vec<Chain> = chain_of(&locus).into_iter().collect();
+    let chains = if chains.is_empty() { ALL_CHAINS.to_vec() } else { chains };
+    // complete the V(D)J from germline first and number that, so fragments get full numbering
+    let mut completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]));
+    let off_nt = frame as i64 - completed.as_ref().map_or(0, |c| c.trimmed_5prime as i64) + completed.as_ref().map_or(0, |c| c.added_5prime as i64);
+    if off_nt % 3 == 0 && completed.is_some() {
+        finish_numbering(&mut out, &chains, scheme, Some(frame), completed.as_mut(), off_nt / 3);
+    } else {
+        finish_numbering(&mut out, &chains, scheme, Some(frame), None, 0);
+    }
+
+    // stop codon between V start and J end
+    let span_end = j.as_ref().map_or(n, |j| j.q_end);
+    let aa_from = v.q_start.saturating_sub(frame).div_ceil(3);
+    let aa_to = (span_end.saturating_sub(frame) / 3).min(out.aa.len());
+    out.stop_codon = Some(out.aa.get(aa_from..aa_to).map_or(false, |s| s.contains('*')));
+    out.productive = match (out.vj_in_frame, out.stop_codon, out.conserved_cys, out.conserved_trp_phe) {
+        (Some(f), Some(s), c, w) => Some(f && !s && c != Some(false) && w != Some(false)),
+        _ => None,
+    };
+
+    mutations::mutations(&mut out, &q, &v, j.as_ref(), &gmap);
+    out.alignment = cols;
+
+    let (germ_nt, germ_aa) = complete::germline_reverted(&out.alignment, &v, j.as_ref());
+    out.germline_nt = Some(germ_nt);
+    out.germline_translation = Some(germ_aa);
+
+    out.completed = completed;
+    out
+}
+
+pub fn annotate_text(text: &str, scheme: &str) -> Vec<Annotation> {
+    crate::seq::parse_fasta(text)
+        .iter()
+        .map(|(id, s)| annotate_record(id, s, scheme))
+        .collect()
+}
+
+/// Germline base per query position (segment, base, germline index) for the assigned genes.
+pub(crate) type GermlineMap = Vec<Option<(char, u8, usize)>>;
+
+/// Alignment columns over the whole read (flanks, V, N/D, J, C) and the germline base map.
+fn columns(q: &[u8], v: &GeneHit, d: Option<&GeneHit>, j: Option<&GeneHit>, c: Option<&GeneHit>) -> (Vec<Column>, GermlineMap) {
+    let r = refs();
+    let n = q.len();
+    let mut gmap: Vec<Option<(char, u8, usize)>> = vec![None; n]; // (segment, germline base, germline idx)
+    let mut cols: Vec<Column> = Vec::new();
+    for i in 0..v.q_start {
+        cols.push(Column { q: q[i] as char, g: ' ', s: '5', i: i as i64 });
+    }
+    let push_aln = |hit: &GeneHit, seg: char, min_q: usize, max_q: usize, cols: &mut Vec<Column>, gmap: &mut Vec<Option<(char, u8, usize)>>| {
+        let allele = &r.alleles[hit.allele];
+        let aln = hit.aln.as_ref().unwrap();
+        let mut last_q = aln.q_start;
+        for (qi, ti) in aln.pairs() {
+            let cur_q = qi.unwrap_or(last_q);
+            if cur_q < min_q || cur_q >= max_q {
+                if let Some(qi) = qi {
+                    last_q = qi + 1;
+                }
+                continue;
+            }
+            match (qi, ti) {
+                (Some(a), Some(b)) => {
+                    gmap[a] = Some((seg, allele.seq[b], b));
+                    cols.push(Column { q: q[a] as char, g: allele.seq[b] as char, s: seg, i: a as i64 });
+                    last_q = a + 1;
+                }
+                (Some(a), None) => {
+                    cols.push(Column { q: q[a] as char, g: '-', s: seg, i: a as i64 });
+                    last_q = a + 1;
+                }
+                (None, Some(b)) => cols.push(Column { q: '-', g: allele.seq[b] as char, s: seg, i: -1 }),
+                _ => {}
+            }
+        }
+    };
+    push_aln(v, 'V', 0, n, &mut cols, &mut gmap);
+    let j_start = j.as_ref().map_or(n, |j| j.q_start.max(v.q_end));
+    // N / D region
+    let mut nd: Vec<Column> = (v.q_end..j_start)
+        .map(|i| Column { q: q[i] as char, g: ' ', s: 'N', i: i as i64 })
+        .collect();
+    if let Some(d) = d {
+        let allele = &r.alleles[d.allele];
+        for (qi, ti) in d.aln.as_ref().unwrap().pairs() {
+            if let (Some(a), Some(b)) = (qi, ti) {
+                if a >= v.q_end && a < j_start {
+                    gmap[a] = Some(('D', allele.seq[b], b));
+                    let c = &mut nd[a - v.q_end];
+                    c.g = allele.seq[b] as char;
+                    c.s = 'D';
+                }
+            }
+        }
+    }
+    cols.extend(nd);
+    if let Some(j) = j {
+        push_aln(j, 'J', v.q_end, n, &mut cols, &mut gmap);
+    }
+    let tail = j.as_ref().map_or(n, |j| j.q_end.max(v.q_end));
+    let c_start = c.as_ref().map_or(n, |c| c.q_start.max(tail));
+    for i in tail..c_start {
+        cols.push(Column { q: q[i] as char, g: ' ', s: '3', i: i as i64 });
+    }
+    if let Some(c) = c {
+        push_aln(c, 'C', tail, n, &mut cols, &mut gmap);
+        for i in c.q_end.max(tail)..n {
+            cols.push(Column { q: q[i] as char, g: ' ', s: '3', i: i as i64 });
+        }
+    }
+
+    (cols, gmap)
+}

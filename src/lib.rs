@@ -1,20 +1,121 @@
+//! receptorview: BCR/TCR V(D)J annotation compiled to WASM. The page runs this in a worker and
+//! keeps its state here (`session`); every exported function returns JSON.
+
 pub mod adapters;
 pub mod align;
 pub mod annotate;
+pub mod export;
 pub mod formats;
+pub mod input;
 pub mod props;
 pub mod refs;
 pub mod seq;
+pub mod session;
+pub mod structure;
+pub mod view;
 
+use serde::Serialize;
+use structure::Partner;
 use wasm_bindgen::prelude::*;
 
-/// Annotate FASTA text (or a bare sequence). Returns a JSON array of annotations.
-#[wasm_bindgen]
-pub fn annotate(text: &str, scheme: &str) -> String {
-    serde_json::to_string(&annotate::annotate_text(text, scheme)).unwrap_or_else(|e| format!("[{{\"error\":\"{e}\"}}]"))
+fn json(x: &impl Serialize) -> String {
+    serde_json::to_string(x).unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }).to_string())
 }
 
-/// Reference summary: JSON `{info: {id, name, species, sources, builtin, skipped}, counts: {locus: {V: n, …}}}`.
+fn partner(p: i32) -> Partner {
+    match p {
+        -1 => Partner::Auto,
+        p if p < 0 => Partner::None,
+        p => Partner::Index(p as usize),
+    }
+}
+
+fn missing() -> JsError {
+    JsError::new("no such sequence (the input changed)")
+}
+
+// ---------- input ----------
+
+/// Use pasted text as the input. Returns `{n, info}`.
+#[wasm_bindgen]
+pub fn load_text(text: &str) -> String {
+    let info = session::with(|s| s.set_input(input::parse_text(text)));
+    json(&serde_json::json!({ "n": session::with(|s| s.records.len()), "info": info }))
+}
+
+/// Start a new input from files (then `add_file` / `add_rows` for each).
+#[wasm_bindgen]
+pub fn clear_input() -> String {
+    session::with(|s| s.set_input(Default::default()));
+    "null".into()
+}
+
+/// Add an opened file (FASTA, CSV/TSV, Excel/ODS, .ab1). Returns its description.
+#[wasm_bindgen]
+pub fn add_file(name: &str, bytes: &[u8]) -> Result<String, JsError> {
+    let parsed = input::read_file(name, bytes).map_err(|e| JsError::new(&format!("{name}: {e}")))?;
+    Ok(json(&session::with(|s| s.add_input(parsed))))
+}
+
+/// Add a table read in the page (AIRR Parquet): JSON rows, the first is the header.
+#[wasm_bindgen]
+pub fn add_rows(name: &str, rows_json: &str) -> Result<String, JsError> {
+    let rows: Vec<Vec<String>> = serde_json::from_str(rows_json).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(json(&session::with(|s| s.add_input(input::rows_to_records(&rows, name)))))
+}
+
+/// The current input as FASTA (shown in the text box after opening files).
+#[wasm_bindgen]
+pub fn input_fasta() -> String {
+    json(&session::with(|s| s.input_fasta()))
+}
+
+// ---------- annotation ----------
+
+/// Annotate input records `start..end`; returns their table rows.
+#[wasm_bindgen]
+pub fn annotate_range(start: usize, end: usize, scheme: &str) -> String {
+    json(&session::with(|s| s.annotate_range(start, end, scheme)))
+}
+
+/// Re-annotate sequence `i` with another allele for `seg` (empty `call`: back to the best hit).
+#[wasm_bindgen]
+pub fn choose_allele(i: usize, seg: &str, call: &str) -> Result<String, JsError> {
+    session::with(|s| s.choose_allele(i, seg, call)).map(|r| json(&r)).ok_or_else(missing)
+}
+
+/// Chains grouped by cell or clone.
+#[wasm_bindgen]
+pub fn pairs() -> String {
+    json(&session::with(|s| view::pairs(&s.results)))
+}
+
+/// Everything shown for sequence `i`; `per`: alignment columns per block; `partner`: the 3D
+/// partner chain (-1 automatic, -2 none).
+#[wasm_bindgen]
+pub fn detail(i: usize, per: usize, partner_index: i32) -> Result<String, JsError> {
+    session::with(|s| s.detail(i, per, partner(partner_index))).ok_or_else(missing)
+}
+
+/// A download: `kind` airr, completed or json, for sequence `one` (or all with -1). `{name, text}`.
+#[wasm_bindgen]
+pub fn download(kind: &str, one: i32) -> Result<String, JsError> {
+    let one = (one >= 0).then_some(one as usize);
+    let (name, text) = session::with(|s| s.export(kind, one)).ok_or_else(missing)?;
+    Ok(json(&serde_json::json!({ "name": name, "text": text })))
+}
+
+/// PDB of a predicted structure from the model's atom14 coordinates. `{name, text}`.
+#[wasm_bindgen]
+pub fn pdb(i: usize, partner_index: i32, atoms: &[f32], residue_atoms_json: &str, numbered: bool) -> Result<String, JsError> {
+    let ra = serde_json::from_str(residue_atoms_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let (name, text) = session::with(|s| s.pdb(i, partner(partner_index), atoms, &ra, numbered)).ok_or_else(missing)?;
+    Ok(json(&serde_json::json!({ "name": name, "text": text })))
+}
+
+// ---------- reference ----------
+
+/// Reference summary: `{info: {id, name, species, sources, builtin, skipped}, counts: {locus: {V: n, …}}, builtins}`.
 #[wasm_bindgen]
 pub fn reference_summary() -> String {
     summary(refs::refs())
@@ -31,7 +132,6 @@ fn summary(r: &refs::Refs) -> String {
 }
 
 /// Replace the germline reference with a custom FASTA / TSV (see `refs::parse_custom`).
-/// Returns the new reference summary.
 #[wasm_bindgen]
 pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
     let r = refs::parse_custom(text, name).map_err(|e| JsError::new(&e))?;
@@ -46,34 +146,4 @@ pub fn use_builtin(id: &str) -> Result<String, JsError> {
         return Err(JsError::new(&format!("unknown reference {id}")));
     }
     Ok(reference_summary())
-}
-
-/// Go back to the built-in human reference.
-#[wasm_bindgen]
-pub fn reset_reference() -> String {
-    refs::set_reference(None);
-    reference_summary()
-}
-
-/// Annotate a JSON array of records `[{id, sequence, overrides?: {v?, d?, j?}}]`.
-#[wasm_bindgen]
-pub fn annotate_records(records_json: &str, scheme: &str) -> String {
-    match serde_json::from_str::<Vec<annotate::InputRecord>>(records_json) {
-        Ok(recs) => serde_json::to_string(&annotate::annotate_records(&recs, scheme)).unwrap(),
-        Err(e) => serde_json::json!([{ "error": format!("bad input: {e}") }]).to_string(),
-    }
-}
-
-/// First worksheet of an .xlsx/.xls/.ods file as a JSON array of rows (arrays of strings).
-#[wasm_bindgen]
-pub fn read_spreadsheet(bytes: &[u8]) -> Result<String, JsError> {
-    let rows = formats::read_spreadsheet(bytes).map_err(|e| JsError::new(&e))?;
-    Ok(serde_json::to_string(&rows).unwrap())
-}
-
-/// Sanger trace (.ab1): JSON `{name, sequence}` from the instrument's base calls.
-#[wasm_bindgen]
-pub fn read_ab1(bytes: &[u8]) -> Result<String, JsError> {
-    let (name, sequence) = formats::read_ab1(bytes).map_err(|e| JsError::new(&e))?;
-    Ok(serde_json::json!({ "name": name, "sequence": sequence }).to_string())
 }

@@ -1,16 +1,14 @@
 // 3D structure: ImmuneBuilder prediction (structure-worker.js) and a 3Dmol.js viewer with a
-// selectable sequence strip, region colouring, overlays and PDB / PNG export.
+// selectable sequence strip, region colouring, overlays and PDB / PNG export. What to model
+// (the plan) and the PDB file come from the WASM module.
 
-const HEAVY_LIKE = ["IGH", "TRB", "TRD"];
-const THREE = { A: "ALA", R: "ARG", N: "ASN", D: "ASP", C: "CYS", Q: "GLN", E: "GLU", G: "GLY", H: "HIS", I: "ILE", L: "LEU", K: "LYS", M: "MET", F: "PHE", P: "PRO", S: "SER", T: "THR", W: "TRP", Y: "TYR", V: "VAL" };
-const MODEL_LABEL = { antibody: "ABodyBuilder2", nanobody: "NanoBodyBuilder2", tcr: "TCRBuilder2+" };
-const REGION_LABEL = { fwr1: "FR1", cdr1: "CDR1", fwr2: "FR2", cdr2: "CDR2", fwr3: "FR3", cdr3: "CDR3", fwr4: "FR4" };
 // saturated versions of the UI region colours, readable on light and dark backgrounds
 const COLOURS = { H: "#7d8b99", L: "#b9c3cd", cdr1: "#e8a33d", cdr2: "#2f9e72", cdr3: "#d0457f", selected: "#ffd400" };
+// `flag`: the residue property (from the plan) an overlay shows
 const OVERLAYS = {
-  mutations: { label: "Mutations vs germline", colour: "#e5484d" },
-  vernier: { label: "Vernier residues", colour: "#7b61ff" },
-  liabilities: { label: "Liabilities", colour: "#f08c00" },
+  mutations: { label: "Mutations vs germline", colour: "#e5484d", flag: "mutated" },
+  vernier: { label: "Vernier residues", colour: "#7b61ff", flag: "vernier" },
+  liabilities: { label: "Liabilities", colour: "#f08c00", flag: "liability" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -38,110 +36,22 @@ function call(msg, onProgress) {
   });
 }
 
-// ---------- chains ----------
-const locusOf = (r) => r.locus ?? r.chain ?? null;
-const roleOf = (r) => (HEAVY_LIKE.includes(locusOf(r)) ? "H" : "L");
-const kindOf = (r) => (locusOf(r)?.startsWith("TR") ? "tcr" : "ig");
-
-/**
- * The numbered variable domain to model: the germline-completed protein for nucleotide reads
- * (so fragments get a full domain), else the numbered part of the protein.
- * Per residue: amino acid, numbering, region, germline-filled flag and index into r.aa (or null).
- */
-export function domainOf(r) {
-  const c = r.completed;
-  if (c?.numbering?.length && c.domain_end > c.domain_start) {
-    const num = new Map(c.numbering.map((n) => [n.aa_index, n]));
-    return [...c.aa.slice(c.domain_start, c.domain_end)].map((aa, j) => {
-      const s = c.domain_start + j;
-      const k = s - c.aa_offset;
-      const n = num.get(s);
-      return { aa: aa === "*" ? "X" : aa, pos: n?.position ?? "", region: n?.region ?? "", filled: !!c.filled[s], read: !c.filled[s] && k >= 0 && k < r.aa.length ? k : null };
-    });
-  }
-  if (!r.numbering?.length) return null;
-  const num = new Map(r.numbering.map((n) => [n.aa_index, n]));
-  const s = r.numbering[0].aa_index;
-  const e = r.numbering[r.numbering.length - 1].aa_index + 1;
-  return [...r.aa.slice(s, e)].map((aa, j) => {
-    const n = num.get(s + j);
-    return { aa: aa === "*" ? "X" : aa, pos: n?.position ?? "", region: n?.region ?? "", filled: false, read: s + j };
-  });
-}
-
-/** Indices of chains that can pair with results[i]: same receptor kind, other chain type. */
-function partnersOf(results, i) {
-  const r = results[i];
-  return results.map((x, j) => j).filter((j) => j !== i && !results[j].error && kindOf(results[j]) === kindOf(r) &&
-    roleOf(results[j]) !== roleOf(r) && domainOf(results[j]));
-}
-
-function defaultPartner(results, i, cands) {
-  const r = results[i];
-  const same = (key) => r.meta?.[key] && cands.filter((j) => results[j].meta?.[key] === r.meta[key]);
-  for (const key of ["cell_id", "clone_id"]) {
-    const m = same(key);
-    if (m?.length) return m[0];
-  }
-  if (cands.length === 1 && results.length === 2) return cands[0];
-  return null;
-}
-
-/** Chains in model order (H then L; TCR β/δ then α/γ) and the model to use. */
-function plan(results, i, partner) {
-  const r = results[i];
-  const chains = [{ idx: i, r }];
-  if (partner != null) chains.push({ idx: partner, r: results[partner] });
-  chains.sort((a, b) => (roleOf(a.r) === "H" ? 0 : 1) - (roleOf(b.r) === "H" ? 0 : 1));
-  chains.forEach((c, n) => {
-    c.role = n === 0 && roleOf(c.r) === "H" ? "H" : "L";
-    // PDB chain IDs: H/L for antibodies, the locus letter for TCRs (B/A, D/G)
-    c.id = kindOf(c.r) === "tcr" ? (locusOf(c.r)?.[2] ?? c.role) : c.role;
-    c.domain = domainOf(c.r);
-  });
-  const warnings = []; // shown only when nothing can be modelled
-  const info = [];
-  let model = null;
-  if (kindOf(r) === "tcr") {
-    if (chains.length === 2) {
-      model = "tcr";
-      if (chains.some((c) => ["TRG", "TRD"].includes(locusOf(c.r)))) info.push("TCRBuilder2+ was trained on αβ TCRs; γδ models are less reliable.");
-    } else warnings.push("A TCR structure needs both chains: add or choose the partner chain.");
-  } else if (chains.length === 2) model = "antibody";
-  else if (roleOf(r) === "H") {
-    model = "nanobody";
-    info.push("heavy chain only, so it is modelled as a single domain; add a light chain for the paired Fv");
-  } else warnings.push("A light chain alone cannot be modelled: add or choose a heavy-chain partner.");
-  const filled = chains.reduce((a, c) => a + c.domain.filter((x) => x.filled).length, 0);
-  if (filled) info.push(`${filled} residue${filled === 1 ? " comes" : "s come"} from the germline (shown faded)`);
-  return { chains, model, warnings, info };
-}
-
 // ---------- card ----------
-const state = new Map(); // detail index → {partner, prediction, key}
+const predictions = new Map(); // plan.key → prediction
 let modelsAvailable = null;
+const chainsOf = (plan) => plan.chains.map((c) => c.residues.map((x) => x.aa).join(""));
 
-export function structureCard(results, i) {
-  const r = results[i];
-  if (r.error || !domainOf(r)) return "";
-  const st = state.get(i) ?? {};
-  const cands = partnersOf(results, i);
-  if (!("partner" in st)) st.partner = defaultPartner(results, i, cands);
-  state.set(i, st);
-  const p = plan(results, i, st.partner);
-  const opts = [`<option value="">none</option>`, ...cands.map((j) => {
-    const x = results[j];
-    return `<option value="${j}" ${j === st.partner ? "selected" : ""}>${esc(x.id)} · ${esc(locusOf(x))} · ${esc(x.cdr3_aa ?? "")}</option>`;
-  })];
-  const what = p.model ? `${p.chains.map((c) => `${esc(locusOf(c.r))} ${esc(c.r.id)}`).join(" + ")} · ${MODEL_LABEL[p.model]}${p.info.length ? ` · ${esc(p.info.join("; "))}` : ""}` : "";
-  return `<section class="card structure" data-i="${i}">
+export function structureCard(plan) {
+  const opts = [`<option value="-2">none</option>`, ...plan.candidates.map((c) =>
+    `<option value="${c.i}" ${c.i === plan.partner ? "selected" : ""}>${esc(c.label)}</option>`)];
+  return `<section class="card structure">
     <div class="section-head"><h2>3D structure</h2>
       <div class="actions">
-        ${cands.length ? `<label>Partner chain <select class="st-partner">${opts.join("")}</select></label>` : ""}
-        <button type="button" class="st-run ${p.model ? "primary" : ""}" ${p.model ? "" : "disabled"}>Predict structure</button>
+        ${plan.candidates.length ? `<label>Partner chain <select class="st-partner">${opts.join("")}</select></label>` : ""}
+        <button type="button" class="st-run ${plan.model ? "primary" : ""}" ${plan.model ? "" : "disabled"}>Predict structure</button>
       </div></div>
-    <p class="muted st-info">${p.model ? `${what}. Runs in your browser; the model (20 MB) downloads once and is cached.` : ""}</p>
-    ${p.warnings.map((w) => `<p class="muted">${esc(w)}</p>`).join("")}
+    <p class="muted st-info">${plan.model ? `${esc(plan.description)}. Runs in your browser; the model (20 MB) downloads once and is cached.` : ""}</p>
+    ${plan.warnings.map((w) => `<p class="muted">${esc(w)}</p>`).join("")}
     <div class="st-status muted" role="status"></div>
     <div class="st-body hidden">
       <div class="st-viewer"></div>
@@ -168,22 +78,16 @@ export function structureCard(results, i) {
   </section>`;
 }
 
-export function bindStructure(el, results, i, onPartnerChange) {
+/** `wasm`: calls the WASM worker (for the PDB); `onPartner(index)`: the partner chain changed. */
+export function bindStructure(el, i, plan, wasm, onPartner) {
   const card = el.querySelector("section.structure");
   if (!card) return;
-  const st = state.get(i);
-  card.querySelector(".st-partner")?.addEventListener("change", (e) => {
-    st.partner = e.target.value === "" ? null : +e.target.value;
-    st.prediction = null;
-    onPartnerChange();
-  });
-  card.querySelector(".st-run").addEventListener("click", () => run(card, results, i));
+  card.querySelector(".st-partner")?.addEventListener("change", (e) => onPartner(+e.target.value));
+  card.querySelector(".st-run").addEventListener("click", () => run(card, i, plan, wasm));
   refreshCache(card);
-  const p = plan(results, i, st.partner);
-  if (st.prediction && st.prediction.key === keyOf(p)) show(card, results, i, p, st.prediction);
+  const pred = predictions.get(plan.key);
+  if (pred) show(card, i, plan, pred, wasm);
 }
-
-const keyOf = (p) => `${p.model}|${p.chains.map((c) => c.domain.map((x) => x.aa).join("")).join("/")}`;
 
 async function refreshCache(card) {
   const el = card.querySelector(".st-cache");
@@ -206,21 +110,19 @@ async function refreshCache(card) {
   }
 }
 
-async function run(card, results, i) {
-  const st = state.get(i);
-  const p = plan(results, i, st.partner);
-  if (!p.model) return;
+async function run(card, i, plan, wasm) {
+  if (!plan.model) return;
   const status = card.querySelector(".st-status");
   const btn = card.querySelector(".st-run");
   btn.disabled = true;
   try {
-    const out = await call({ type: "predict", model: p.model, chains: p.chains.map((c) => c.domain.map((x) => x.aa).join("")) }, (pr) => {
-      status.textContent = pr.stage === "download" ? `Downloading ${MODEL_LABEL[p.model]} model… ${pr.total ? `${Math.round((100 * pr.loaded) / pr.total)}%` : mb(pr.loaded)}`
+    const out = await call({ type: "predict", model: plan.model, chains: chainsOf(plan) }, (pr) => {
+      status.textContent = pr.stage === "download" ? `Downloading ${plan.model_label} model… ${pr.total ? `${Math.round((100 * pr.loaded) / pr.total)}%` : mb(pr.loaded)}`
         : pr.stage === "load" ? "Loading model…" : "Predicting structure…";
     });
-    st.prediction = { key: keyOf(p), ...out };
-    status.textContent = `${MODEL_LABEL[p.model]} prediction in ${(out.ms / 1000).toFixed(1)} s.`;
-    show(card, results, i, p, st.prediction);
+    predictions.set(plan.key, out);
+    status.textContent = `${plan.model_label} prediction in ${(out.ms / 1000).toFixed(1)} s.`;
+    show(card, i, plan, out, wasm);
     document.querySelectorAll("section.structure").forEach(refreshCache);
   } catch (e) {
     status.textContent = `Structure prediction failed: ${e.message}`;
@@ -229,44 +131,9 @@ async function run(card, results, i) {
   }
 }
 
-// ---------- PDB ----------
-/**
- * atom14 coordinates → PDB. `numbered`: residue numbers from the antibody numbering (with
- * insertion codes) instead of 1..n. B-factor 1.00 marks residues filled in from germline.
- */
-function toPdb(p, pred, numbered) {
-  const lines = [
-    "REMARK   1 PREDICTED BY IMMUNEBUILDER (" + MODEL_LABEL[p.model] + ") IN RECEPTORVIEW",
-    "REMARK   1 SINGLE MODEL, NOT REFINED (NO ENERGY MINIMISATION). NOT AN EXPERIMENTAL STRUCTURE.",
-    "REMARK   1 B-FACTOR 1.00 = RESIDUE FILLED IN FROM GERMLINE, NOT PRESENT IN THE READ.",
-  ];
-  let serial = 1;
-  let res = 0;
-  for (const c of p.chains) {
-    c.domain.forEach((x, j) => {
-      const atoms = pred.residue_atoms[x.aa] ?? pred.residue_atoms.A;
-      const resn = THREE[x.aa] ?? "UNK";
-      const m = numbered && /^(\d+)([A-Z]?)$/.exec(x.pos);
-      const resSeq = m ? +m[1] : j + 1;
-      const icode = m ? m[2] || " " : " ";
-      const seen = new Set();
-      atoms.forEach((name, a) => {
-        // glycine lists "CA" twice (slot 3 stands in for CB); write each atom name once
-        if (seen.has(name)) return;
-        seen.add(name);
-        const o = (res * 14 + a) * 3;
-        const [X, Y, Z] = [pred.atoms[o], pred.atoms[o + 1], pred.atoms[o + 2]];
-        if (Number.isNaN(X)) return;
-        const atomName = name.length < 4 ? ` ${name.padEnd(3)}` : name;
-        lines.push(`ATOM  ${String(serial++).padStart(5)} ${atomName} ${resn} ${c.id}${String(resSeq).padStart(4)}${icode}   ${X.toFixed(3).padStart(8)}${Y.toFixed(3).padStart(8)}${Z.toFixed(3).padStart(8)}${"1.00".padStart(6)}${(x.filled ? 1 : 0).toFixed(2).padStart(6)}          ${name[0].padStart(2)}`);
-      });
-      res++;
-    });
-    lines.push(`TER   ${String(serial++).padStart(5)}      ${THREE[c.domain.at(-1).aa] ?? "UNK"} ${c.id}`);
-  }
-  lines.push("END");
-  return lines.join("\n") + "\n";
-}
+/** PDB text from the WASM module; `numbered`: antibody numbering as residue numbers. */
+const pdbOf = (wasm, i, plan, pred, numbered) =>
+  wasm("pdb", i, plan.partner ?? -2, pred.atoms, JSON.stringify(pred.residue_atoms), numbered);
 
 // ---------- viewer ----------
 let threeDmol = null;
@@ -289,7 +156,7 @@ function mix(hex, to, t) {
   return `#${v.map((x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function show(card, results, i, p, pred) {
+async function show(card, i, p, pred, wasm) {
   const $3Dmol = await load3Dmol();
   const body = card.querySelector(".st-body");
   body.classList.remove("hidden");
@@ -297,11 +164,8 @@ async function show(card, results, i, p, pred) {
   host.innerHTML = "";
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const bg = dark ? "#171b21" : "#ffffff";
-  const base = p.chains.map((c) => String(c.r.id).split(/\s/)[0].replace(/[^\w.-]+/g, "_")).join("_");
-  card.querySelector(".st-pdb").onclick = () => {
-    const blob = new Blob([toPdb(p, pred, true)], { type: "chemical/x-pdb" });
-    save(`${base}_${p.model}.pdb`, URL.createObjectURL(blob));
-  };
+  const file = await pdbOf(wasm, i, p, pred, true);
+  card.querySelector(".st-pdb").onclick = () => save(file.name, URL.createObjectURL(new Blob([file.text], { type: "chemical/x-pdb" })));
   // Without WebGL (turned off, blocked GPU, some VMs) 3Dmol cannot draw: say so and keep the PDB.
   const gl = document.createElement("canvas");
   if (!(gl.getContext("webgl2") || gl.getContext("webgl"))) {
@@ -314,21 +178,11 @@ async function show(card, results, i, p, pred) {
   host.classList.remove("no-gl");
   card.querySelectorAll(".st-overlays, .st-legend, .st-zoom, .st-clear, .st-png, .st-strip, .st-sel").forEach((x) => x.classList.remove("hidden"));
   const viewer = $3Dmol.createViewer(host, { backgroundColor: bg, antialias: true });
-  viewer.addModel(toPdb(p, pred, false), "pdb");
+  viewer.addModel((await pdbOf(wasm, i, p, pred, false)).text, "pdb");
 
   // per-residue info, keyed "chain:resi"
   const info = new Map();
-  for (const c of p.chains) c.domain.forEach((x, j) => info.set(`${c.id}:${j + 1}`, { ...x, chain: c.id, role: c.role, r: c.r }));
-  // overlays: read indices → residues
-  const overlay = {};
-  for (const k of Object.keys(OVERLAYS)) overlay[k] = new Set();
-  for (const c of p.chains) {
-    const byRead = new Map(c.domain.map((x, j) => [x.read, j + 1]).filter(([k]) => k != null));
-    const add = (k, idx) => { const resi = byRead.get(idx); if (resi) overlay[k].add(`${c.id}:${resi}`); };
-    (c.r.aa_mutations ?? []).forEach((m) => add("mutations", m.aa_index));
-    (c.r.vernier ?? []).forEach((v) => add("vernier", v));
-    (c.r.liabilities ?? []).forEach((l) => { for (let k = l.start; k < l.end; k++) add("liabilities", k); });
-  }
+  for (const c of p.chains) c.residues.forEach((x, j) => info.set(`${c.id}:${j + 1}`, { ...x, chain: c.id, role: c.role }));
 
   const selected = new Set();
   const active = () => [...card.querySelectorAll("[data-overlay]")].filter((x) => x.checked).map((x) => x.dataset.overlay);
@@ -344,8 +198,8 @@ async function show(card, results, i, p, pred) {
     viewer.setStyle({}, { cartoon: { colorfunc: (a) => colourOf(`${a.chain}:${a.resi}`), thickness: 0.4 } });
     const on = active();
     for (const k of on.filter((k) => OVERLAYS[k])) {
-      const sel = [...overlay[k]];
-      for (const key of sel) {
+      for (const [key, x] of info) {
+        if (!x[OVERLAYS[k].flag]) continue;
         const [chain, resi] = key.split(":");
         viewer.addStyle({ chain, resi: +resi, not: { atom: ["N", "C", "O"] } }, { stick: { radius: 0.22, color: OVERLAYS[k].colour } });
       }
@@ -370,10 +224,10 @@ async function show(card, results, i, p, pred) {
 
   // sequence strip
   const strip = card.querySelector(".st-strip");
-  strip.innerHTML = p.chains.map((c) => `<div class="st-chain"><span class="lab">${c.id} · ${esc(locusOf(c.r))}</span><div class="st-res">${c.domain.map((x, j) => {
+  strip.innerHTML = p.chains.map((c) => `<div class="st-chain"><span class="lab">${c.id} · ${esc(c.locus)}</span><div class="st-res">${c.residues.map((x, j) => {
     const key = `${c.id}:${j + 1}`;
     const mark = (x.pos && (+x.pos % 10 === 0)) ? ` data-pos="${esc(x.pos)}"` : "";
-    return `<span data-key="${key}" class="r-${x.region}${x.filled ? " filled" : ""}"${mark} title="${c.id} ${esc(x.pos)} ${x.aa} · ${esc(REGION_LABEL[x.region] ?? "")}${x.filled ? " · from germline" : ""}">${x.aa}</span>`;
+    return `<span data-key="${key}" class="r-${x.region}${x.filled ? " filled" : ""}"${mark} title="${c.id} ${esc(x.pos)} ${x.aa} · ${esc(x.region_label)}${x.filled ? " · from germline" : ""}">${x.aa}</span>`;
   }).join("")}</div></div>`).join("");
   const keys = [...strip.querySelectorAll("span[data-key]")].map((s) => s.dataset.key);
   let drag = null;
@@ -403,7 +257,7 @@ async function show(card, results, i, p, pred) {
   viewer.setHoverable({}, true, (atom) => {
     const x = info.get(`${atom.chain}:${atom.resi}`);
     if (!x || atom.hoverLabel) return;
-    atom.hoverLabel = viewer.addLabel(`${x.chain} ${x.pos} ${THREE[x.aa] ?? x.aa}${x.filled ? " (germline)" : ""}`,
+    atom.hoverLabel = viewer.addLabel(`${x.chain} ${x.pos} ${x.three}${x.filled ? " (germline)" : ""}`,
       { position: atom, backgroundColor: "#222", backgroundOpacity: 0.8, fontSize: 12, inFront: true });
   }, (atom) => {
     if (atom.hoverLabel) { viewer.removeLabel(atom.hoverLabel); delete atom.hoverLabel; }
@@ -417,7 +271,7 @@ async function show(card, results, i, p, pred) {
     for (const k of selected) { const [c, r] = k.split(":"); (byChain[c] ??= []).push(+r); }
     viewer.zoomTo({ or: Object.entries(byChain).map(([chain, resi]) => ({ chain, resi })) }, 400);
   };
-  card.querySelector(".st-png").onclick = () => save(`${base}_${p.model}.png`, viewer.pngURI());
+  card.querySelector(".st-png").onclick = () => save(file.name.replace(/\.pdb$/, ".png"), viewer.pngURI());
 
   viewer.zoomTo();
   restyle();
