@@ -242,7 +242,11 @@ function toPdb(p, pred, numbered) {
       const m = numbered && /^(\d+)([A-Z]?)$/.exec(x.pos);
       const resSeq = m ? +m[1] : j + 1;
       const icode = m ? m[2] || " " : " ";
+      const seen = new Set();
       atoms.forEach((name, a) => {
+        // glycine lists "CA" twice (slot 3 stands in for CB); write each atom name once
+        if (seen.has(name)) return;
+        seen.add(name);
         const o = (res * 14 + a) * 3;
         const [X, Y, Z] = [pred.atoms[o], pred.atoms[o + 1], pred.atoms[o + 2]];
         if (Number.isNaN(X)) return;
