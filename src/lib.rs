@@ -1,5 +1,6 @@
 pub mod align;
 pub mod annotate;
+pub mod formats;
 pub mod props;
 pub mod refs;
 pub mod seq;
@@ -21,4 +22,18 @@ pub fn reference_summary() -> String {
         *m.entry(a.locus.clone()).or_default().entry(format!("{:?}", a.segment)).or_default() += 1;
     }
     serde_json::to_string(&m).unwrap()
+}
+
+/// First worksheet of an .xlsx/.xls/.ods file as a JSON array of rows (arrays of strings).
+#[wasm_bindgen]
+pub fn read_spreadsheet(bytes: &[u8]) -> Result<String, JsError> {
+    let rows = formats::read_spreadsheet(bytes).map_err(|e| JsError::new(&e))?;
+    Ok(serde_json::to_string(&rows).unwrap())
+}
+
+/// Sanger trace (.ab1): JSON `{name, sequence}` from the instrument's base calls.
+#[wasm_bindgen]
+pub fn read_ab1(bytes: &[u8]) -> Result<String, JsError> {
+    let (name, sequence) = formats::read_ab1(bytes).map_err(|e| JsError::new(&e))?;
+    Ok(serde_json::json!({ "name": name, "sequence": sequence }).to_string())
 }
