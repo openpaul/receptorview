@@ -101,3 +101,20 @@ fn protein_input() {
     assert_eq!(a.cdr3_aa.as_deref(), Some("AKDRGYSSGWYFDY"));
     assert!(a.properties.unwrap().isoelectric_point > 4.0);
 }
+
+/// Print a one-line summary per record of the FASTA file in $FA (debug helper).
+#[test]
+#[ignore]
+fn dump() {
+    let text = std::fs::read_to_string(std::env::var("FA").unwrap()).unwrap();
+    for a in receptorview::annotate::annotate_text(&text, "imgt") {
+        println!(
+            "{} {:?} V={:?} D={:?} J={:?} prod={:?} junction={:?} shm={:?} completed={:?} liabilities={:?} notes={:?} err={:?}",
+            a.id, a.locus, a.v.as_ref().map(|h| (&h.call, h.identity)), a.d.as_ref().map(|h| &h.call),
+            a.j.as_ref().map(|h| &h.call), a.productive, a.junction_aa,
+            a.shm.as_ref().map(|s| (s.v_mutations, s.r_cdr, s.s_cdr, s.r_fr, s.s_fr)),
+            a.completed.as_ref().map(|c| &c.notes), a.liabilities.iter().map(|l| (l.kind, l.position.clone())).collect::<Vec<_>>(),
+            a.notes, a.error
+        );
+    }
+}
