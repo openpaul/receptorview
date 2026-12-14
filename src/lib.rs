@@ -1,3 +1,4 @@
+pub mod adapters;
 pub mod align;
 pub mod annotate;
 pub mod formats;

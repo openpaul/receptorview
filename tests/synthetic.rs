@@ -307,3 +307,22 @@ fn constant_region_and_isotype() {
     let a = annotate_record("x", std::str::from_utf8(&s).unwrap(), "imgt");
     assert!(a.c.is_none(), "{:?}", a.c.as_ref().map(|c| &c.call));
 }
+
+/// 10x-style read: TSO before the V, constant gene and poly-A after J.
+#[test]
+fn adapters_and_constant_flanks() {
+    let mut s = b"AAGCAGTGGTATCAACGCAGAGTACATGGG".to_vec();
+    s.extend(rearrange("IGKV1-39*01", None, "IGKJ1*01"));
+    s.extend(constant("IGKC", 90));
+    s.extend_from_slice(b"AAAAAAAAAAAAAAAAAAAA");
+    for (strand, seq) in [("fwd", s.clone()), ("rev", revcomp(&s))] {
+        let a = annotate_record("x", std::str::from_utf8(&seq).unwrap(), "imgt");
+        let names: Vec<(&str, &str)> = a.adapters.iter().map(|h| (h.side.as_str(), h.name.as_str())).collect();
+        assert_eq!(names.len(), 2, "{strand} {names:?} {:?}", a.notes);
+        assert!(names[0].0 == "5'" && names[0].1.contains("TSO"), "{strand} {names:?}");
+        assert!(names[1].0 == "3'" && names[1].1 == "poly-A", "{strand} {names:?}");
+        assert_eq!(a.isotype.as_deref(), Some("κ"), "{strand}");
+        assert!(a.alignment.iter().filter(|c| c.s == 'A').count() >= 45, "{strand} {}", a.alignment.iter().filter(|c| c.s == 'A').count());
+        assert_eq!(a.completed.as_ref().unwrap().added_5prime, 0, "{strand}");
+    }
+}

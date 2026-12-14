@@ -160,6 +160,8 @@ pub struct Annotation {
     pub j: Option<GeneHit>,
     /// Constant gene the read runs into after J
     pub c: Option<GeneHit>,
+    /// Adapters, primers and poly-A/T found outside the V(D)J(C)
+    pub adapters: Vec<crate::adapters::AdapterHit>,
     /// Isotype / constant region from `c` (IgG1, IgA2, κ, λ, TRBC1 …), "IgG (IgG1/IgG3)" if unresolved
     pub isotype: Option<String>,
     /// nt offset of the first codon in `sequence`
@@ -566,6 +568,25 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
             cols.push(Column { q: q[i] as char, g: ' ', s: '3', i: i as i64 });
         }
     }
+
+    // library adapters, primers and poly-A/T outside the V(D)J(C)
+    let end3 = c.as_ref().map(|c| c.q_end).or(j.as_ref().map(|j| j.q_end)).unwrap_or(v.q_end);
+    let mut adapters = crate::adapters::find(&q, 0, v.q_start, "5'");
+    adapters.extend(crate::adapters::find(&q, end3, n, "3'"));
+    for h in &adapters {
+        for col in cols.iter_mut().filter(|c| c.i >= h.q_start as i64 && c.i < h.q_end as i64 && matches!(c.s, '5' | '3')) {
+            col.s = 'A';
+        }
+        out.notes.push(format!(
+            "{} end: {} ({} nt{}{}).",
+            if h.side == "5'" { "5′" } else { "3′" },
+            h.name,
+            h.q_end - h.q_start,
+            if h.identity < 1.0 { format!(", {:.0}% identity", 100.0 * h.identity) } else { String::new() },
+            if h.reverse { ", reverse complement" } else { "" }
+        ));
+    }
+    out.adapters = adapters;
 
     // reading frame from the V alignment's 3' end (closest to the junction)
     let frame_at = |qpos: usize, gpos: usize| (qpos + 3 - gpos % 3) % 3;
