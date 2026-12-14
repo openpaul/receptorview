@@ -2,7 +2,8 @@
 
 use crate::seq::translate;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use serde::Serialize;
+use std::sync::{OnceLock, RwLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Segment {
@@ -34,15 +35,124 @@ impl Allele {
 pub struct Refs {
     pub alleles: Vec<Allele>,
     kmers: HashMap<u32, Vec<u32>>,
+    pub info: RefInfo,
+}
+
+/// Which reference set is in use; reported with every annotation and export.
+#[derive(Debug, Clone, Serialize)]
+pub struct RefInfo {
+    pub id: String,
+    pub name: String,
+    pub species: String,
+    pub sources: String,
+    pub builtin: bool,
+    /// Custom FASTA entries that could not be assigned a locus and segment
+    pub skipped: Vec<String>,
 }
 
 pub const K: usize = 10;
 
-static DATA: &str = include_str!("../data/human_refs.tsv");
-static REFS: OnceLock<Refs> = OnceLock::new();
+static DATA: &str = include_str!("../data/references/human.tsv");
+static BUILTIN: OnceLock<Refs> = OnceLock::new();
+/// A loaded reference set replacing the built-in one. Sets are leaked: swaps are rare and an
+/// annotation may still hold `&'static` alleles of the previous set.
+static CURRENT: RwLock<Option<&'static Refs>> = RwLock::new(None);
 
+pub fn builtin() -> &'static Refs {
+    BUILTIN.get_or_init(|| {
+        let mut r = Refs::parse(DATA);
+        r.info = RefInfo {
+            id: "human".into(),
+            name: "Human (built-in)".into(),
+            species: "Homo sapiens".into(),
+            sources: "IG V/D/J/IGHC: OGRDB / AIRR-C (CC BY 4.0); TR V/D/J: KI TCR database (Corcoran et al. 2023); \
+                      IGKC/IGLC/TR C: Ensembl GRCh38"
+                .into(),
+            builtin: true,
+            skipped: Vec::new(),
+        };
+        r
+    })
+}
+
+/// The reference set in use.
 pub fn refs() -> &'static Refs {
-    REFS.get_or_init(|| Refs::parse(DATA))
+    CURRENT.read().ok().and_then(|c| *c).unwrap_or_else(builtin)
+}
+
+/// Use `r` from now on, or go back to the built-in set with `None`.
+pub fn set_reference(r: Option<Refs>) {
+    let leaked = r.map(|r| &*Box::leak(Box::new(r)));
+    if let Ok(mut c) = CURRENT.write() {
+        *c = leaked;
+    }
+}
+
+/// Locus and segment from an allele name: IGHV…, TRBJ…, IGHD3-10 (D) vs IGHD (constant),
+/// constants IGHG1, IGHA2, IGHM, IGHE, IGKC, IGLC2, TRAC, TRBC1 …
+pub fn classify(name: &str) -> Option<(String, Segment)> {
+    let n = name.trim().to_ascii_uppercase();
+    let b = n.as_bytes();
+    if b.len() < 4 {
+        return None;
+    }
+    let locus = &n[..3];
+    if !matches!(locus, "IGH" | "IGK" | "IGL" | "TRA" | "TRB" | "TRG" | "TRD") {
+        return None;
+    }
+    let after = b.get(4).copied();
+    let seg = match b[3] {
+        b'V' => Segment::V,
+        b'J' => Segment::J,
+        b'C' => Segment::C,
+        // IGHD3-10*01 is a D gene, IGHD*01 / IGHD the delta constant gene
+        b'D' if locus == "IGH" && !matches!(after, Some(c) if c.is_ascii_digit()) => Segment::C,
+        b'D' => Segment::D,
+        b'G' | b'A' | b'M' | b'E' if locus == "IGH" => Segment::C,
+        _ => return None,
+    };
+    Some((locus.to_string(), seg))
+}
+
+/// A custom reference: our 5-column TSV (locus, segment, allele, functional, sequence) or FASTA
+/// whose first header word is the allele name (IMGT-style gap dots are removed).
+pub fn parse_custom(text: &str, name: &str) -> Result<Refs, String> {
+    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let mut skipped = Vec::new();
+    let tsv = if first.starts_with('>') {
+        let mut rows = Vec::new();
+        for (header, seq) in crate::seq::parse_fasta(text) {
+            let allele = header.split_whitespace().next().unwrap_or("").split('|').find(|f| classify(f).is_some()).map(str::to_string);
+            let seq: String = seq.chars().filter(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase();
+            match allele.as_deref().and_then(|a| classify(a).map(|c| (a, c))) {
+                Some((a, (locus, seg))) if !seq.is_empty() => rows.push(format!("{locus}\t{seg:?}\t{a}\t?\t{seq}")),
+                _ => skipped.push(header.clone()),
+            }
+        }
+        rows.join("\n")
+    } else {
+        text.to_string()
+    };
+    let mut r = Refs::parse(&tsv);
+    if r.alleles.is_empty() {
+        return Err("no usable alleles: expected FASTA with names like IGHV1-2*02, TRBJ2-7*01, IGHG1 or TRAC, or the receptorview TSV".into());
+    }
+    if !r.alleles.iter().any(|a| a.segment == Segment::V) {
+        return Err("the reference has no V genes".into());
+    }
+    if r.alleles.iter().any(|a| a.segment == Segment::J && a.anchor.is_none()) {
+        let bad: Vec<&str> = r.alleles.iter().filter(|a| a.segment == Segment::J && a.anchor.is_none()).map(|a| a.name.as_str()).take(5).collect();
+        skipped.push(format!("J genes without a W/F-G-x-G motif (junction end unknown): {}", bad.join(", ")));
+    }
+    r.info = RefInfo {
+        id: "custom".into(),
+        name: name.to_string(),
+        species: String::new(),
+        sources: "loaded by the user".into(),
+        builtin: false,
+        skipped,
+    };
+    Ok(r)
 }
 
 /// 2-bit encoded k-mers of `s` (k-mers containing N are skipped), with start positions.
@@ -147,7 +257,11 @@ impl Refs {
                 }
             }
         }
-        Refs { alleles, kmers }
+        Refs {
+            alleles,
+            kmers,
+            info: RefInfo { id: String::new(), name: String::new(), species: String::new(), sources: String::new(), builtin: false, skipped: Vec::new() },
+        }
     }
 
     /// V alleles ranked by number of shared k-mers with `q` (only those with hits).
@@ -187,8 +301,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn classifies_allele_names() {
+        let c = |n: &str| classify(n).map(|(l, s)| format!("{l}{s:?}"));
+        assert_eq!(c("IGHV1-2*02").as_deref(), Some("IGHV"));
+        assert_eq!(c("IGHD3-10*01").as_deref(), Some("IGHD"));
+        assert_eq!(c("IGHD*02").as_deref(), Some("IGHC"));
+        assert_eq!(c("IGHG1*03").as_deref(), Some("IGHC"));
+        assert_eq!(c("IGKC").as_deref(), Some("IGKC"));
+        assert_eq!(c("TRBC1").as_deref(), Some("TRBC"));
+        assert_eq!(c("TRDD2*01").as_deref(), Some("TRDD"));
+        assert_eq!(c("Musmus_IGHV1-2"), None);
+        assert_eq!(c("XYZ"), None);
+    }
+
+    #[test]
     fn loads_and_finds_anchors() {
-        let r = refs();
+        let r = builtin();
         assert!(r.alleles.len() > 800);
         for a in &r.alleles {
             if a.segment == Segment::J {

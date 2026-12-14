@@ -150,6 +150,8 @@ pub struct Completion {
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Annotation {
     pub id: String,
+    /// Name of the germline reference set used
+    pub reference: String,
     pub input_type: String,
     pub sequence: String,
     pub rev_comp: bool,
@@ -410,7 +412,7 @@ pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
 
 pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrides) -> Annotation {
     let (seq, kind) = clean(raw);
-    let mut out = Annotation { id: id.to_string(), ..Default::default() };
+    let mut out = Annotation { id: id.to_string(), reference: refs().info.name.clone(), ..Default::default() };
     let scheme: Scheme = scheme_name.parse().unwrap_or(Scheme::IMGT);
     out.scheme = format!("{scheme:?}").to_lowercase();
     if seq.is_empty() {

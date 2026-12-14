@@ -14,15 +14,35 @@ pub fn annotate(text: &str, scheme: &str) -> String {
     serde_json::to_string(&annotate::annotate_text(text, scheme)).unwrap_or_else(|e| format!("[{{\"error\":\"{e}\"}}]"))
 }
 
-/// Reference summary: JSON object {locus: {V: n, D: n, J: n}}.
+/// Reference summary: JSON `{info: {id, name, species, sources, builtin, skipped}, counts: {locus: {V: n, …}}}`.
 #[wasm_bindgen]
 pub fn reference_summary() -> String {
+    summary(refs::refs())
+}
+
+fn summary(r: &refs::Refs) -> String {
     use std::collections::BTreeMap;
     let mut m: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
-    for a in &refs::refs().alleles {
+    for a in &r.alleles {
         *m.entry(a.locus.clone()).or_default().entry(format!("{:?}", a.segment)).or_default() += 1;
     }
-    serde_json::to_string(&m).unwrap()
+    serde_json::json!({ "info": r.info, "counts": m }).to_string()
+}
+
+/// Replace the germline reference with a custom FASTA / TSV (see `refs::parse_custom`).
+/// Returns the new reference summary.
+#[wasm_bindgen]
+pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
+    let r = refs::parse_custom(text, name).map_err(|e| JsError::new(&e))?;
+    refs::set_reference(Some(r));
+    Ok(reference_summary())
+}
+
+/// Go back to the built-in human reference.
+#[wasm_bindgen]
+pub fn reset_reference() -> String {
+    refs::set_reference(None);
+    reference_summary()
 }
 
 /// Annotate a JSON array of records `[{id, sequence, overrides?: {v?, d?, j?}}]`.
