@@ -118,3 +118,10 @@ is installed system-wide.
   (MIT), [3Dmol.js](https://3dmol.org) (BSD-3).
 
 The bundled examples are synthetic rearrangements built from these germlines.
+
+## Licence
+
+The receptorview code is MIT licensed (see [LICENSE](LICENSE)). The bundled germline
+sequences and model weights keep their own terms, listed under References above: OGRDB /
+AIRR-C sets and ImmuneBuilder weights are CC BY 4.0, Ensembl data is unrestricted, and the
+KI TCR database asks non-academic users to contact its authors.
