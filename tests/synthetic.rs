@@ -1,0 +1,103 @@
+//! End-to-end checks on synthetic rearrangements built from the embedded germlines.
+
+use receptorview::annotate::annotate_record;
+use receptorview::refs::refs;
+use receptorview::seq::revcomp;
+
+fn germ(name: &str) -> Vec<u8> {
+    refs().alleles.iter().find(|a| a.name == name).unwrap_or_else(|| panic!("{name}")).seq.clone()
+}
+
+/// V (to Cys104 + 2 codons) + N + D + N + J, in frame.
+fn rearrange(v: &str, d: Option<&str>, j: &str) -> Vec<u8> {
+    let r = refs();
+    let va = r.alleles.iter().find(|a| a.name == v).unwrap();
+    let ja = r.alleles.iter().find(|a| a.name == j).unwrap();
+    let vc = va.anchor.unwrap();
+    let mut s = va.seq[..vc + 9].to_vec(); // C A R
+    let mut mid = b"GGGG".to_vec(); // reads D genes in their stop-free frame
+    if let Some(d) = d {
+        mid.extend_from_slice(&germ(d));
+    }
+    mid.extend_from_slice(b"TC");
+    // J: keep from anchor - 12 so the J is recognisable; fix frame so the anchor lands in frame
+    let jstart = ja.anchor.unwrap().saturating_sub(12);
+    let mut total = s.len() + mid.len() + (ja.anchor.unwrap() - jstart);
+    while total % 3 != 0 {
+        mid.push(b'A');
+        total += 1;
+    }
+    s.extend_from_slice(&mid);
+    s.extend_from_slice(&ja.seq[jstart..]);
+    s
+}
+
+#[test]
+fn heavy_chain_germline() {
+    let s = rearrange("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02");
+    let a = annotate_record("h", std::str::from_utf8(&s).unwrap(), "imgt");
+    assert_eq!(a.error, None, "{:?}", a.notes);
+    assert_eq!(a.locus.as_deref(), Some("IGH"));
+    assert!(a.v.as_ref().unwrap().ties.contains(&"IGHV3-23*01".to_string()));
+    assert!(a.j.as_ref().unwrap().call.starts_with("IGHJ4"), "{:?}", a.j);
+    assert_eq!(a.productive, Some(true), "{a:#?}");
+    assert_eq!(a.shm.as_ref().unwrap().v_mutations, 0);
+    assert!(a.cdr3_aa.as_ref().unwrap().starts_with("AK"), "{:?}", a.cdr3_aa);
+    assert!(a.junction_aa.as_ref().unwrap().starts_with("CAK"));
+    assert!(a.junction_aa.as_ref().unwrap().ends_with('W'));
+    let names: Vec<_> = a.regions.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["fwr1", "cdr1", "fwr2", "cdr2", "fwr3", "cdr3", "fwr4"]);
+    assert!(a.aa.starts_with("EVQLLESGGG"), "{}", a.aa);
+}
+
+#[test]
+fn mutations_truncation_and_reverse_complement() {
+    let mut s = rearrange("IGHV1-69*01", Some("IGHD2-2*01"), "IGHJ6*02");
+    // mutate: codon 31 position 2 and a silent third-position change in codon 10
+    let c31 = 30 * 3 + 1;
+    s[c31] = if s[c31] == b'A' { b'G' } else { b'A' };
+    let trunc5 = 2; // 10x style 5' truncation
+    let trunc3 = 4;
+    let s: Vec<u8> = s[trunc5..s.len() - trunc3].to_vec();
+    let rc = revcomp(&s);
+    let a = annotate_record("m", std::str::from_utf8(&rc).unwrap(), "kabat");
+    assert!(a.rev_comp);
+    assert_eq!(a.v.as_ref().unwrap().call.split('*').next(), Some("IGHV1-69"));
+    let shm = a.shm.as_ref().unwrap();
+    assert_eq!(shm.v_mutations, 1, "{:?}", a.mutations);
+    assert_eq!(a.scheme, "kabat");
+    let c = a.completed.as_ref().unwrap();
+    assert_eq!(c.added_5prime, trunc5);
+    assert!(c.added_3prime >= trunc3);
+    assert!(c.aa.starts_with("QVQLVQSG"), "{}", c.aa);
+    assert!(c.aa.ends_with("TVSS"), "{}", c.aa);
+    assert_eq!(c.nt.len() % 3, 0);
+}
+
+#[test]
+fn tcr_beta() {
+    let s = rearrange("TRBV20-1*01", Some("TRBD1*01"), "TRBJ2-7*01");
+    let a = annotate_record("t", std::str::from_utf8(&s).unwrap(), "imgt");
+    assert_eq!(a.locus.as_deref(), Some("TRB"), "{:?}", a.error);
+    assert!(a.j.as_ref().unwrap().call.starts_with("TRBJ2-7"));
+    assert_eq!(a.productive, Some(true), "{:?} {:?}", a.notes, a.junction_aa);
+    assert!(a.cdr3_aa.is_some());
+}
+
+#[test]
+fn light_chains() {
+    for (v, j, locus) in [("IGKV1-39*01", "IGKJ1*01", "IGK"), ("IGLV2-14*01", "IGLJ2*01", "IGL"), ("TRAV12-2*01", "TRAJ33*01", "TRA")] {
+        let s = rearrange(v, None, j);
+        let a = annotate_record(v, std::str::from_utf8(&s).unwrap(), "imgt");
+        assert_eq!(a.locus.as_deref(), Some(locus));
+        assert_eq!(a.productive, Some(true), "{v}: {:?} {:?} {:?}", a.notes, a.junction_aa, a.j.as_ref().map(|j| &j.call));
+    }
+}
+
+#[test]
+fn protein_input() {
+    let a = annotate_record("p", "EVQLLESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAKDRGYSSGWYFDYWGQGTLVTVSS", "imgt");
+    assert_eq!(a.input_type, "aa");
+    assert_eq!(a.cdr3_aa.as_deref(), Some("AKDRGYSSGWYFDY"));
+    assert!(a.properties.unwrap().isoelectric_point > 4.0);
+}
