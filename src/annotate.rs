@@ -1008,11 +1008,11 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
             }
             out.junction_filled = (a..=b).filter(|&s| to_read(s).is_none()).count();
             if out.junction_filled > 0 {
-                out.notes.push(format!(
-                    "{} junction residue{} come from the germline, not the read.",
-                    out.junction_filled,
-                    if out.junction_filled == 1 { "" } else { "s" }
-                ));
+                out.notes.push(if out.junction_filled == 1 {
+                    "1 junction residue comes from the germline, not the read.".to_string()
+                } else {
+                    format!("{} junction residues come from the germline, not the read.", out.junction_filled)
+                });
             }
         }
     }
@@ -1020,7 +1020,8 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
     let (ds, de) = (imgt.result.query_start, imgt.result.query_end + 1);
     out.properties = Some(properties(&sb[ds..de]));
     let filled_in_domain = (ds..de).filter(|&s| to_read(s).is_none()).count();
-    if filled_in_domain > 0 {
+    // only worth a note when a real part of the domain is not from the read
+    if filled_in_domain * 10 >= de - ds {
         out.notes.push(format!(
             "Properties use the germline-completed domain ({filled_in_domain} of {} residues filled in from germline).",
             de - ds
