@@ -33,6 +33,14 @@ sequences never leave the page.
   columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
   Sanger `.ab1` traces (the instrument's base calls, no QC).
 - **Exports:** AIRR rearrangement TSV (with `cell_id`/`clone_id`), completed FASTA, JSON.
+- **Constant region and isotype:** reads that run past J are aligned to the constant genes
+  (CH1 / C exon 1) and reported as IgM, IgD, IgG1–4, IgA1/2, IgE, κ, λ or TRAC/TRBC/TRGC/
+  TRDC, with AIRR `c_call`. Unresolved subclasses are shown as e.g. “IgG (IgG1/IgG3)”.
+- **Adapters and primers:** the 10x/SMART TSO, Illumina TruSeq, P5/P7, Nextera and
+  poly-A/T in the leftover 5′/3′ ends are named in the notes and the alignment.
+- **Swappable reference:** the built-in human set, or load your own FASTA (allele names like
+  `IGHV1-2*02`, `TRBJ2-7*01`, `IGHG1`, `TRAC`; IMGT-style headers and gaps are fine) or a
+  receptorview TSV. The reference in use is named in every result and export.
 - **Protein input:** numbering, regions and developability only (no gene calls).
 - **Short reads:** any ~100 bp window of a V(D)J is annotated. The read is completed from
   the assigned germlines, that sequence is numbered, and results are mapped back onto the
@@ -77,7 +85,8 @@ is installed system-wide.
 | `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker, `structure.js` + `structure-worker.js` for 3D) |
 | `tools/` | Pinned npm packages and `vendor.mjs`, which fills `web/vendor/` (hyparquet, onnxruntime-web, 3Dmol.js) |
 | `scripts/export_models.py` | ImmuneBuilder → ONNX export (atom building inside the graph), parity-checked against PyTorch |
-| `data/references/human.tsv` | Germline references, regenerate with `python scripts/fetch_refs.py` |
+| `data/references/human.tsv` | Built-in human references (V/D/J/C), regenerate with `python scripts/fetch_refs.py`. Columns: locus, segment, allele, functional (1/0/?), sequence; the same format loads as a custom reference |
+| `src/adapters.rs` | Adapter / primer / poly-A recognition in read ends |
 
 ## How it works
 
@@ -90,7 +99,9 @@ is installed system-wide.
 ## References
 
 - IG: [OGRDB / AIRR Community](https://ogrdb.airr-community.org) human germline sets
-  (CC BY 4.0).
+  (CC BY 4.0), including IGHC for the heavy-chain constant genes.
+- IGKC, IGLC1/2/3/7, TRAC, TRBC1/2, TRGC1/2, TRDC: [Ensembl](https://www.ensembl.org)
+  GRCh38 canonical transcripts (first 450 nt of the coding sequence).
 - TR: [Karolinska Institutet human TCR database](https://gkhlab.gitlab.io/tcr/).
   Corcoran et al., *Immunity* 2023. The authors ask that academic users cite the paper
   and that other users contact them.

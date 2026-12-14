@@ -61,7 +61,17 @@ references.
 - **Views:** table, all cards, and pairs (grouped by cell or clone).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,
   JSON.
-- **CI:** GitHub Pages workflow (test, build WASM, deploy). Not run yet: there is no remote.
+- **Constant genes / isotype:** C call after J, isotype (IgG1 … κ, λ, TRBC1), C track in
+  the alignment, AIRR `c_call`.
+- **Adapters:** TSO, TruSeq, P5/P7, Nextera, poly-A/T named in notes and the alignment.
+- **References:** built-in human or a custom FASTA/TSV from the header picker; results and
+  exports name the reference.
+- **3D structure:** ImmuneBuilder (antibody, nanobody, TCR) in a worker; 3Dmol viewer with
+  region colours, faded germline-filled residues, selection strip, overlays, PDB/PNG export.
+- **Assets:** `pixi run vendor` (pinned npm → `web/vendor/`) and `pixi run -e models
+  models` (ONNX → `web/models/`); both gitignored and built in CI.
+- **CI:** GitHub Pages workflow (test, build WASM, vendor, models, deploy). Not run yet:
+  there is no remote.
 
 ## Ideas raised so far (status)
 
@@ -78,110 +88,56 @@ references.
 | AIRR TSV/Parquet with `cell_id` / `clone_id` pairing | done |
 | Vernier residues | done |
 | Short reads: 100 bp from anywhere still annotated, back-filled from germline | done |
-| **Label germline-filled bases in the alignment viewer** (e.g. the “+1 nt 5′”) | **todo, first** |
-| **C genes: detect and report constant region / isotype** | **todo** |
-| **Trailing adapters / primers / C after J handled and reported** | **todo** |
-| **Swappable reference sets** (human only for now) | **todo** |
+| Label germline-filled bases in the alignment viewer (e.g. the “+1 nt 5′”) | done |
+| C genes: detect and report constant region / isotype | done |
+| Trailing adapters / primers / C after J handled and reported | done |
+| Swappable reference sets (human built in; custom FASTA/TSV) | done |
 | In-browser 3D structure (predict, view, select residues, export PDB/PNG) | done |
 | GitHub repo + Pages deployment | todo (ask first) |
 
+## Design notes
+
+- **Short reads / filled bases:** the V(D)J is completed from germline, the completed
+  protein is numbered, and `Completion.numbering` / `aa_offset` / `filled` map it back to
+  the read. The alignment adds the filled bases as faded lower-case columns (built in JS from
+  `completed`), so numbering starts at IMGT 1. The region strip shows the whole domain, with
+  partly covered or absent regions hatched.
+- **V acceptance:** score ≥ 60 (short reads), and hits under 150 need ≥ 80% identity.
+  Unrelated genes align over 35–45 nt at 60–71%; VRC01-like 30% SHM still passes (tests
+  `heavily_mutated_v_is_called`, `tests/reference.rs`).
+- **C genes:** the first 450 nt of each constant gene (`data/references/human.tsv`, segment
+  `C`). IGHC comes from OGRDB, the rest from the Ensembl canonical CDS (the leading `N` of
+  the split codon is stripped). A hit must start within 12 nt of the C gene's 5′ end.
+  Isotype labels: `isotype()` in `annotate.rs`.
+- **Adapters:** `src/adapters.rs` checks the flanks outside V…J/C on both strands (≥ 12
+  matching nt, ≥ 85% identity) plus poly-A/T runs of ≥ 10.
+- **References:** `refs()` returns the loaded set (`RwLock<Option<&'static Refs>>`, leaked
+  on swap) or the built-in one. `classify()` reads locus/segment from allele names.
+  Reference tests run in their own test binary (`tests/reference.rs`) because the set is
+  process-global.
+- **3D:** ImmuneBuilder ONNX models (atom14 output) via onnxruntime-web, single-threaded
+  (Pages has no COOP/COEP). Models download on first use and stay in Cache Storage
+  (`receptorview-models-v1`) until the user deletes them from the card (the user's
+  requirement). Trastuzumab Fv vs 1N8Z: 0.47 Å CA RMSD (probably in the training set).
+  ImmuneBuilder's glycine atom list repeats "CA" as the CB placeholder; the PDB writer
+  skips repeats.
+
 ## Plan for next session
 
-1. **Show filled bases in the alignment viewer.** Today the batch table says “+1 nt 5′”, but
-   the alignment shows only the read.
-   - Prepend and append the germline-filled bases as extra columns: query row shows them
-     faded or lowercase, labelled “from germline”; the germline row shows the bases.
-   - Give them their own segment code (e.g. `s: 'f'`) in `Annotation.alignment`, or build
-     the columns in JS from `completed.added_5prime` / `added_3prime`.
-   - Number them, so the numbering row starts at IMGT 1 even when the read doesn't.
-   - Same in the protein view and the region strip, which should show the full domain with
-     the read-covered part highlighted.
-2. **C genes and the 3′ remainder.**
-   - **References, no IMGT:**
-     - IGH constants: OGRDB germline set `IGHC` (Homo sapiens, G00090), 169 alleles with
-       spliced `coding_sequence`, CC BY 4.0. Fetch it like the other OGRDB sets in
-       `scripts/fetch_refs.py`.
-     - IGKC, IGLC1/2/3/7, TRAC, TRBC1/2, TRDC, TRGC1/2: Ensembl GRCh38 canonical-transcript
-       CDS via REST (`/lookup/symbol/homo_sapiens/<gene>` → `canonical_transcript` →
-       `/sequence/id/<tx>?type=cds`). Ensembl data is unrestricted. The lookup works (TRAC
-       → ENST00000611116); the CDS download is **not yet verified**.
-   - **Pipeline:** after J, locally align `q[j.q_end..]` against the C genes of the locus
-     (5′ part, CH1 / C exon 1). Report the C call, isotype/subclass (IgG1, IgA2, IgM, κ, λ,
-     TRBC1 …), identity and query range. Add an AIRR `c_call` and alignment track segment
-     `C`.
-   - **Adapters / primers:** classify leftover 5′/3′ flanks. Check them against a small
-     table of common adapters (10x TSO `AAGCAGTGGTATCAACGCAGAGTACATGGG`, Illumina TruSeq /
-     Nextera, poly-A) and report “trailing adapter (TSO), 30 nt”. They're already excluded
-     from the completed sequence.
-3. **Swappable references.**
-   - **Data:** move to `data/references/<id>.tsv` with an index (id, name, species,
-     sources, licences, version/date). Add segment type `C`. Keep human embedded as the
-     default.
-   - **Rust:** `refs()` currently returns `&'static Refs` from a `OnceLock`. Make it
-     swappable: e.g. `RwLock<&'static Refs>`, leaking each newly loaded set; swaps are
-     rare. Add a wasm export `set_reference(tsv_or_fasta)`.
-   - **Custom FASTA:** take locus and segment from allele names (`IGHV…`, `TRBJ…`,
-     constants `IGHG1`, `IGKC`, `TRAC`). `IGHD` + digit is a D segment; bare `IGHD` is the
-     constant.
-   - **UI:** a reference dropdown in the header (replacing the locus pills) plus “load
-     custom reference”. Show the active reference in results and exports.
-   - **Later:** mouse IG from OGRDB (strain-specific sets exist); no non-IMGT mouse TR
-     source is known.
-4. **3D structure (ImmuneBuilder in the browser).** Validated so far:
-   - `scripts/export_models.py` exports ABodyBuilder2 model 1, NanoBodyBuilder2 model 1
-     and TCRBuilder2+ model 3 to ONNX, **with atom building in the graph**. Inputs:
-     `node_features [N,23]`, `aatype [N]`. Output: atom14 `[N,14,3]`, NaN for absent atoms.
-   - Each model is 20 MB. Full-atom output matches PyTorch to about 1e-5 Å.
-   - Trastuzumab Fv vs crystal 1N8Z: **0.47 Å CA RMSD** (VH 0.42, VL 0.29). Probably in the
-     training set, so this checks the port, not accuracy on new antibodies.
-   - Native CPU: about 0.3–0.6 s per Fv.
-   - Encoding: one-hot of 20 amino acids + unknown, plus a 2-class chain flag. Chain order
-     H then L (TCR: β then α). Use the numbered domain only: `completed.domain_start..end`
-     of the germline-completed protein, so fragments can be modelled too, with filled
-     residues flagged.
-   - Weights: Zenodo 7258553 / 10892159, CC BY 4.0. Code: BSD-3. The script pins
-     ImmuneBuilder commit `0df4e2ad82a1aa60f37ea9dae335d1198159ef78`. It currently takes a
-     source directory; make it download that commit itself.
-   - weights should download user side and be cached in the browser, not bundled with the WASM. The user can delete them to free
-     space.
-
-   **Status (2026-12-14): done and browser-tested** (headless Chromium + SwiftShader):
-   - Trastuzumab Fv: 227 residues, 1.3 s. A lone VH uses the nanobody model. The synthetic
-     heavy + κ fragment pair shows its germline-filled residues faded.
-   - Strip drag/click selection, Vernier overlay, PDB/PNG download and cache deletion all
-     work, with no console errors.
-   - Gotcha: ImmuneBuilder's glycine atom list repeats "CA" as the CB placeholder; the PDB
-     writer must skip repeats.
-   - Still open: γδ TCRs (TCRBuilder2+ is αβ-only, a warning is shown); fp16/int8 weights;
-     the ensemble for error estimates; the 3D card is not tested on mobile/touch (drag uses
-     mouse events only).
-
-   Original 3D plan, for reference:
-   Remaining 3D work (original plan):
-   - **Build assets, kept out of git:**
-     - `pixi run models`: a pixi feature environment with pytorch, onnx and onnxruntime
-       (osx-arm64, linux-64, linux-aarch64), writing `web/models/*.onnx` and
-       `models.json`.
-     - `pixi run vendor`: `tools/package.json` + lockfile for onnxruntime-web 1.31.1
-       (`ort.wasm.min.mjs`, `ort-wasm-simd-threaded.{mjs,wasm}` 15 MB), 3dmol 3.0.0
-       (`3Dmol-min.js`) and the hyparquet bundle (currently committed; move it into this
-       task). Copy into `web/vendor/` and gitignore it.
-     - CI runs both before deploying. Pages can't set COOP/COEP headers, so onnxruntime
-       runs single-threaded.
-   - **Runtime:** a module worker for onnxruntime-web, loading the model only on demand and
-     caching it with the Cache API.
-   - **Partner chain:** taken automatically from the pairs grouping (same `cell_id`), or
-     chosen in a dropdown. A lone VH can use the nanobody model, with a warning.
-   - **Viewer (3Dmol):** cartoon coloured by region (CDR colours as in the UI); chains H/L;
-     germline-filled residues faded; a clickable or drag-selectable sequence strip that
-     highlights residues; Vernier / liabilities / mutations as optional overlays.
-   - **Exports:** PDB (atom14 → PDB with `residue_atoms` names from `models.json`; note it
-     is **unrefined**, as there is no OpenMM in the browser, and a single model, so no
-     ensemble error estimate) and PNG (`viewer.pngURI()`).
-   - **Later:** fp16 or int8 weights to shrink downloads; the 4-model ensemble for
-     per-residue error, if size allows.
-5. **Deployment:** create the GitHub repo, push `main`, set Pages source to “GitHub
-   Actions”. Ask the user before any of this.
+1. **Deployment** (ask first): create the GitHub repo, push `main`, set Pages to “GitHub
+   Actions”. Check that CI's `pixi run -e models models` fits in the runner (≈ 180 MB of
+   downloads, PyTorch CPU).
+2. **AIRR completeness:** fill `sequence_alignment`, `germline_alignment` and the
+   `v/d/j/c_cigar` columns from `Annotation.alignment`.
+3. **3D follow-ups:** touch/pointer events for the selection strip; fp16/int8 weights;
+   the 4-model ensemble for per-residue error if size allows; γδ TCR caveat.
+4. **References:** bundle more sets selectable in the picker (e.g. mouse IG from OGRDB);
+   optionally remember a custom reference in IndexedDB; show `info.skipped` after
+   re-annotation (it is currently overwritten by the run status).
+5. **C genes:** report the C sequence and its translation in the sequences card; use C
+   to validate the frame past J.
+6. **Smaller items:** a lazily loaded Excel reader to shrink the WASM; a virtualised table
+   for large AIRR files; the unpaired-cysteine flag also fires for germline cysteines.
 
 ## Known caveats / open questions
 
