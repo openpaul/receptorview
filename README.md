@@ -1,13 +1,15 @@
 # receptorview
 
 Human BCR and TCR V(D)J annotation that runs entirely in the browser (Rust → WebAssembly).
-Paste or drop a FASTA file; sequences never leave the page.
+Paste sequences or drop files (FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1);
+sequences never leave the page.
 
 ## What it does
 
 - **Gene assignment:** V, D and J alleles with % identity and equally scoring alleles,
   for IGH/IGK/IGL and TRA/TRB/TRG/TRD. Accepts either strand (reverse-complemented
-  automatically).
+  automatically). Pick another allele from the dropdown on a gene name and the
+  sequence is re-annotated against it.
 - **Numbering and regions:** FR1–4 and CDR1–3 with IMGT, Kabat, Chothia, Martin or AHo
   numbering (via [immunum](https://github.com/ENPICOM/immunum)). The junction and CDR3
   always follow IMGT, as in AIRR.
@@ -23,7 +25,14 @@ Paste or drop a FASTA file; sequences never leave the page.
 - **Developability (sequence-based heuristics):** pI, charge at pH 7.4, GRAVY, MW, ε280,
   a hydropathy plot, and liability motifs (N-glycosylation, deamidation, isomerization,
   DP cleavage, unpaired Cys, Met/Trp in CDRs).
-- **Exports:** AIRR rearrangement TSV, completed FASTA, JSON.
+- **Vernier residues** (Foote & Winter, via Kabat numbering) are underlined for antibody
+  chains; changed ones are listed with the mutations.
+- **Views:** a table with one detail card, all cards, or pairs. Pairs group chains by
+  `cell_id` (or `clone_id`) from AIRR or other tables.
+- **Inputs:** FASTA or bare sequences; CSV/TSV/Excel tables (the sequence and ID
+  columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
+  Sanger `.ab1` traces (the instrument's base calls, no QC).
+- **Exports:** AIRR rearrangement TSV (with `cell_id`/`clone_id`), completed FASTA, JSON.
 - **Protein input:** numbering, regions and developability only (no gene calls).
 
 ## Run it locally
@@ -46,7 +55,9 @@ is installed system-wide.
 | `src/refs.rs` | Embedded germlines, k-mer index, V/J anchors |
 | `src/annotate.rs` | The pipeline: orientation, V(D)J, numbering, mutations, completion |
 | `src/props.rs` | Physicochemical properties and liability motifs |
-| `web/` | Static site (`app.js` UI, `worker.js` runs the WASM in a Web Worker) |
+| `src/formats.rs` | Excel (calamine) and ABIF `.ab1` readers |
+| `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker) |
+| `web/vendor/hyparquet.js` | Bundled [hyparquet](https://github.com/hyparam/hyparquet) + compressors (MIT) for Parquet |
 | `data/human_refs.tsv` | Germline references, regenerate with `python scripts/fetch_refs.py` |
 
 ## How it works
