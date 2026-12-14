@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>receptorview: BCR/TCR V(D)J annotation in your browser</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">⟨VDJ⟩</span>
+      <div>
+        <h1>receptorview</h1>
+        <p class="tagline">Human BCR &amp; TCR V(D)J annotation. Runs entirely in your browser; sequences never leave this page.</p>
+      </div>
+    </div>
+    <nav class="refs" id="refs" aria-label="Reference summary"></nav>
+  </header>
+
+  <main>
+    <section class="card input-card" id="drop">
+      <div class="input-head">
+        <label for="seq">Nucleotide or amino-acid sequence(s), plain or FASTA</label>
+        <div class="examples">
+          Examples:
+          <button type="button" data-example="heavy" class="link">IGH, mutated</button>
+          <button type="button" data-example="kappa" class="link">IGK, 5′-truncated + reverse strand</button>
+          <button type="button" data-example="trb" class="link">TRB</button>
+          <button type="button" data-example="all" class="link">all three</button>
+        </div>
+      </div>
+      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop a FASTA file anywhere on this card."></textarea>
+      <div class="controls">
+        <label class="file">
+          <input type="file" id="file" accept=".fa,.fasta,.fas,.fna,.txt,.seq">
+          Open FASTA…
+        </label>
+        <label>Numbering
+          <select id="scheme">
+            <option value="imgt">IMGT</option>
+            <option value="kabat">Kabat</option>
+            <option value="chothia">Chothia</option>
+            <option value="martin">Martin</option>
+            <option value="aho">AHo</option>
+          </select>
+        </label>
+        <span class="spacer"></span>
+        <span id="status" class="status" role="status"></span>
+        <button type="button" id="run" class="primary">Annotate</button>
+      </div>
+      <div class="drop-hint">Drop FASTA file</div>
+    </section>
+
+    <section id="batch" class="card hidden">
+      <div class="section-head">
+        <h2>Sequences <span id="batch-count" class="muted"></span></h2>
+        <div class="actions">
+          <button type="button" id="dl-airr">AIRR TSV</button>
+          <button type="button" id="dl-completed">Completed FASTA</button>
+          <button type="button" id="dl-json">JSON</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="batch-table"></table></div>
+    </section>
+
+    <section id="detail"></section>
+  </main>
+
+  <footer>
+    References: <a href="https://ogrdb.airr-community.org">OGRDB / AIRR-C</a> human IG germline sets (CC BY 4.0) ·
+    <a href="https://gkhlab.gitlab.io/tcr/">KI human TCR database</a> (Corcoran et al., <i>Immunity</i> 2023) ·
+    Numbering: <a href="https://github.com/ENPICOM/immunum">immunum</a> (MIT).
+    Developability flags are sequence-based heuristics, not predictions.
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
