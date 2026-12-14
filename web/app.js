@@ -1,6 +1,7 @@
 // receptorview UI: input handling, views, rendering, exports.
 import { EXAMPLES } from "./examples.js";
 import { parseText, readFile, toFasta } from "./input.js";
+import { structureCard, bindStructure } from "./structure.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -236,11 +237,12 @@ function completionLabel(r) {
 
 // ---------- detail ----------
 function detailHTML(r, i) {
-  return `<article class="seq" data-i="${i}">${[summaryCard(r), alignmentCard(r), `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`, sequencesCard(r)].join("")}</article>`;
+  return `<article class="seq" data-i="${i}">${[summaryCard(r), alignmentCard(r), structureCard(results, i), `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`, sequencesCard(r)].join("")}</article>`;
 }
 
 function bindDetail(el, i) {
   bindCopy(el, results[i]);
+  bindStructure(el, results, i, render);
   el.querySelectorAll("select.gene-pick").forEach((sel) => sel.addEventListener("change", () => {
     const seg = sel.dataset.seg;
     if (sel.value === "") delete records[i].overrides[seg];
