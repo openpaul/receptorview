@@ -298,3 +298,5 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 .s-C { color: var(--seg-c); }
 .badge.iso { color: var(--seg-c); border-color: var(--seg-c); font-weight: 600; }
 .s-A { color: var(--muted); }
+.refbox { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; }
+.refbox label { font-size: 13px; color: var(--muted); display: flex; gap: 0.4rem; align-items: center; }

@@ -1,5 +1,5 @@
 // Runs the WASM annotator and file parsers off the main thread.
-import init, { annotate_records, reference_summary, read_spreadsheet, read_ab1 } from "./pkg/receptorview.js";
+import init, { annotate_records, reference_summary, set_reference, reset_reference, read_spreadsheet, read_ab1 } from "./pkg/receptorview.js";
 
 const ready = init();
 
@@ -11,6 +11,12 @@ self.onmessage = async ({ data }) => {
     switch (data.type) {
       case "refs":
         result = JSON.parse(reference_summary());
+        break;
+      case "set-reference":
+        result = JSON.parse(set_reference(data.text, data.name));
+        break;
+      case "reset-reference":
+        result = JSON.parse(reset_reference());
         break;
       case "annotate":
         result = JSON.parse(annotate_records(JSON.stringify(data.records), data.scheme));

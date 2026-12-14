@@ -124,10 +124,45 @@ drop.addEventListener("drop", (e) => {
   if (e.dataTransfer.files.length) loadFiles([...e.dataTransfer.files]);
 });
 
-call({ type: "refs" }).then(({ result }) => {
-  $("#refs").innerHTML = Object.entries(result)
+// ---------- reference ----------
+let reference = null; // {info, counts}
+function showReference(ref) {
+  reference = ref;
+  const { info, counts } = ref;
+  const sel = $("#ref-select");
+  const custom = sel.querySelector('option[value="custom"]');
+  custom.hidden = info.builtin;
+  custom.textContent = info.builtin ? "" : info.name;
+  sel.value = info.builtin ? "builtin" : "custom";
+  sel.title = `${info.name}: ${info.sources}`;
+  $("#refs").innerHTML = Object.entries(counts)
     .map(([locus, c]) => `<span title="${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles">${locus}</span>`)
     .join("");
+}
+call({ type: "refs" }).then(({ result }) => showReference(result));
+
+async function swapReference(msg) {
+  try {
+    const { result } = await call(msg);
+    showReference(result);
+    const skipped = result.info.skipped ?? [];
+    statusEl.textContent = `Reference: ${result.info.name}${skipped.length ? ` (${skipped.length} entr${skipped.length === 1 ? "y" : "ies"} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""})` : ""}`;
+    if (records.length) run();
+  } catch (e) {
+    statusEl.textContent = `Could not load the reference: ${e.message}`;
+    showReference(reference);
+  }
+}
+$("#ref-select").addEventListener("change", (e) => {
+  if (e.target.value === "load") {
+    $("#ref-file").click();
+    showReference(reference); // until a file is chosen
+  } else if (e.target.value === "builtin") swapReference({ type: "reset-reference" });
+});
+$("#ref-file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) swapReference({ type: "set-reference", text: await f.text(), name: f.name.replace(/\.[^.]+$/, "") });
 });
 
 // ---------- views ----------
@@ -286,7 +321,7 @@ function summaryCard(r) {
       ${r.vj_in_frame === false ? `<span class="badge bad">V–J out of frame</span>` : ""}
       ${r.conserved_cys === false ? `<span class="badge bad">Cys104 missing</span>` : ""}
       ${r.conserved_trp_phe === false ? `<span class="badge bad">Trp/Phe118 missing</span>` : ""}
-      <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} nt`} · ${esc(r.scheme.toUpperCase())} numbering</span>
+      <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} nt`} · ${esc(r.scheme.toUpperCase())} numbering${r.reference ? ` · ${esc(r.reference)}` : ""}</span>
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}</li></ul>` : ""}
     ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
@@ -636,7 +671,7 @@ function airrTsv(rs) {
     "c_score", "c_identity", "c_sequence_start", "c_sequence_end", "c_germline_start", "c_germline_end",
     "fwr1", "fwr1_aa", "cdr1", "cdr1_aa", "fwr2", "fwr2_aa", "cdr2", "cdr2_aa", "fwr3", "fwr3_aa", "cdr3", "cdr3_aa", "fwr4", "fwr4_aa",
     "sequence_aa", "germline_reverted", "germline_reverted_aa", "completed_sequence", "completed_sequence_aa", "completion_note",
-    "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme"];
+    "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme", "germline_reference"];
   const tf = (b) => (b == null ? "" : b ? "T" : "F");
   const hit = (p, h, o) => {
     if (!h) return;
@@ -660,7 +695,7 @@ function airrTsv(rs) {
       germline_reverted: r.germline_nt, germline_reverted_aa: r.germline_translation,
       completed_sequence: r.completed?.nt, completed_sequence_aa: r.completed?.aa, completion_note: r.completed?.notes.join("; "),
       v_mutations: r.shm?.v_mutations, v_mutation_frequency: r.shm?.v_frequency?.toFixed(4), v_mutations_aa: r.aa_mutations?.map((m) => `${m.from}${m.position}${m.to}`).join(","),
-      r_cdr: r.shm?.r_cdr, s_cdr: r.shm?.s_cdr, r_fwr: r.shm?.r_fr, s_fwr: r.shm?.s_fr, numbering_scheme: r.scheme,
+      r_cdr: r.shm?.r_cdr, s_cdr: r.shm?.s_cdr, r_fwr: r.shm?.r_fr, s_fwr: r.shm?.s_fr, numbering_scheme: r.scheme, germline_reference: r.reference,
     };
     hit("v", r.v, o); hit("d", r.d, o); hit("j", r.j, o); hit("c", r.c, o);
     for (const g of r.regions ?? []) if (g.name !== "cdr3" || !o.cdr3) { o[g.name] = r.input_type === "nt" ? g.nt : ""; o[`${g.name}_aa`] = g.aa; }

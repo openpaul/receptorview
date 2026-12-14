@@ -15,7 +15,17 @@
         <p class="tagline">Human BCR &amp; TCR V(D)J annotation. Runs entirely in your browser; sequences never leave this page.</p>
       </div>
     </div>
-    <nav class="refs" id="refs" aria-label="Reference summary"></nav>
+    <div class="refbox">
+      <label>Reference
+        <select id="ref-select" title="Germline reference set">
+          <option value="builtin">Human (built-in)</option>
+          <option value="custom" hidden></option>
+          <option value="load">Load custom reference…</option>
+        </select>
+      </label>
+      <input type="file" id="ref-file" accept=".fa,.fasta,.fas,.fna,.txt,.tsv" hidden>
+      <nav class="refs" id="refs" aria-label="Reference summary"></nav>
+    </div>
   </header>
 
   <main>
