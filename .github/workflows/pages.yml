@@ -23,8 +23,15 @@ jobs:
       - uses: prefix-dev/setup-pixi@v0.8.1
         with:
           cache: true
+          environments: default models
       - run: pixi run test
       - run: pixi run build
+      - run: pixi run vendor
+      - uses: actions/cache@v4
+        with:
+          path: build/immunebuilder
+          key: immunebuilder-${{ hashFiles('scripts/export_models.py') }}
+      - run: pixi run -e models models
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

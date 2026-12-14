@@ -10,8 +10,30 @@ rust = ">=1.89"
 rust-std-wasm32-unknown-unknown = ">=1.89"
 wasm-pack = "*"
 python = "3.12.*"
+nodejs = ">=20"
 
 [tasks]
 test = "cargo test"
 build = "wasm-pack build --target web --out-dir web/pkg --release"
-serve = { cmd = "python -m http.server -d web 8000", depends-on = ["build"] }
+# third-party browser libraries (onnxruntime-web, 3Dmol.js, hyparquet) → web/vendor
+vendor = { cmd = "npm ci --no-audit --no-fund && node vendor.mjs", cwd = "tools" }
+serve = { cmd = "python -m http.server -d web 8000", depends-on = ["build", "vendor"] }
+
+# ImmuneBuilder → ONNX export for the 3D structure view (web/models). PyTorch is not
+# packaged for osx-64 any more, so this environment skips Intel Macs.
+[feature.models]
+platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+
+[feature.models.dependencies]
+pytorch = "*"
+numpy = "*"
+einops = "*"
+onnx = "*"
+onnxruntime = "*"
+onnxscript = "*"
+
+[feature.models.tasks]
+models = "python scripts/export_models.py --out web/models --cache build/immunebuilder"
+
+[environments]
+models = { features = ["models"], solve-group = "models" }
