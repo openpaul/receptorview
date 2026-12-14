@@ -149,3 +149,31 @@ fn completion_removes_leader_and_fills_truncation() {
     assert_eq!(c.added_3prime, 5, "{:?}", c.notes);
     assert!(c.aa.starts_with("DIQMTQ"), "{}", c.aa);
 }
+
+#[test]
+fn germline_override_and_alternatives() {
+    let s = rearrange("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02");
+    let s = std::str::from_utf8(&s).unwrap();
+    let a = annotate_record("o", s, "imgt");
+    let v = a.v.as_ref().unwrap();
+    assert!(!v.forced);
+    assert!(v.alternatives.len() > 5);
+    let other = v.alternatives.iter().find(|x| !x.call.starts_with("IGHV3-23")).unwrap().call.clone();
+    let ov = receptorview::annotate::Overrides { v: Some(other.clone()), d: None, j: Some("IGHJ6*02".into()) };
+    let b = receptorview::annotate::annotate_record_with("o", s, "imgt", &ov);
+    assert_eq!(b.v.as_ref().unwrap().call, other);
+    assert!(b.v.as_ref().unwrap().forced);
+    assert_eq!(b.j.as_ref().unwrap().call, "IGHJ6*02");
+    assert!(b.shm.unwrap().v_mutations > 0);
+}
+
+#[test]
+fn vernier_positions() {
+    let a = annotate_record("p", "EVQLLESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAKDRGYSSGWYFDYWGQGTLVTVSS", "imgt");
+    // Kabat H2 = V, H94 = K (in ...YYCAK), H71 = R
+    let res: String = a.vernier.iter().map(|&i| a.aa.as_bytes()[i] as char).collect();
+    assert_eq!(a.vernier.len(), 16, "{res}");
+    assert!(res.starts_with('V'), "{res}");
+    let t = annotate_record("t", std::str::from_utf8(&rearrange("TRBV20-1*01", None, "TRBJ2-7*01")).unwrap(), "imgt");
+    assert!(t.vernier.is_empty());
+}

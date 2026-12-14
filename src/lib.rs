@@ -24,6 +24,15 @@ pub fn reference_summary() -> String {
     serde_json::to_string(&m).unwrap()
 }
 
+/// Annotate a JSON array of records `[{id, sequence, overrides?: {v?, d?, j?}}]`.
+#[wasm_bindgen]
+pub fn annotate_records(records_json: &str, scheme: &str) -> String {
+    match serde_json::from_str::<Vec<annotate::InputRecord>>(records_json) {
+        Ok(recs) => serde_json::to_string(&annotate::annotate_records(&recs, scheme)).unwrap(),
+        Err(e) => serde_json::json!([{ "error": format!("bad input: {e}") }]).to_string(),
+    }
+}
+
 /// First worksheet of an .xlsx/.xls/.ods file as a JSON array of rows (arrays of strings).
 #[wasm_bindgen]
 pub fn read_spreadsheet(bytes: &[u8]) -> Result<String, JsError> {

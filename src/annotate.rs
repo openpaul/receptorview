@@ -29,10 +29,21 @@ pub struct GeneHit {
     pub g_end: usize,
     pub germline_length: usize,
     pub functional: Option<bool>,
+    /// The user chose this allele instead of the best hit
+    pub forced: bool,
+    /// Best-scoring alleles for this segment (for choosing another germline)
+    pub alternatives: Vec<Alternative>,
     #[serde(skip)]
     pub aln: Option<Aln>,
     #[serde(skip)]
     pub allele: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Alternative {
+    pub call: String,
+    pub score: i32,
+    pub identity: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -156,6 +167,8 @@ pub struct Annotation {
     pub completed: Option<Completion>,
     pub properties: Option<Properties>,
     pub liabilities: Vec<Liability>,
+    /// Residue indices (into `aa`) of Vernier-zone positions (antibodies only)
+    pub vernier: Vec<usize>,
     pub notes: Vec<String>,
     pub error: Option<String>,
 }
@@ -220,8 +233,11 @@ enum Trim {
 
 const TRIM_RUN: usize = 4;
 
-fn best_hits(q: &[u8], cands: impl Iterator<Item = (usize, &'static Allele)>, scoring: &crate::align::Scoring, trim: Trim) -> Option<GeneHit> {
-    let mut hits: Vec<(Aln, usize, &Allele)> = cands
+type Scored = (Aln, usize, &'static Allele);
+
+/// Align `q` against every candidate; best first.
+fn score_all(q: &[u8], cands: impl Iterator<Item = (usize, &'static Allele)>, scoring: &crate::align::Scoring, trim: Trim) -> Vec<Scored> {
+    let mut hits: Vec<Scored> = cands
         .map(|(i, a)| {
             let mut aln = local(q, &a.seq, scoring);
             match trim {
@@ -233,24 +249,41 @@ fn best_hits(q: &[u8], cands: impl Iterator<Item = (usize, &'static Allele)>, sc
         })
         .collect();
     hits.sort_by(|a, b| b.0.score.cmp(&a.0.score).then(a.1.cmp(&b.1)));
-    let (aln, idx, allele) = hits.first()?.clone();
-    let ties = hits
+    hits
+}
+
+const MAX_ALTERNATIVES: usize = 30;
+
+/// The best hit, or the allele named in `forced` when given (and aligned).
+fn pick(q: &[u8], hits: &[Scored], forced: Option<&str>) -> Option<GeneHit> {
+    let chosen = match forced {
+        Some(f) => hits.iter().find(|h| h.2.name == f)?,
+        None => hits.first()?,
+    };
+    let (aln, idx, allele) = chosen.clone();
+    let ties = hits.iter().filter(|h| h.0.score == aln.score).map(|h| h.2.name.clone()).collect();
+    let identity = |a: &Aln, al: &Allele| {
+        let (m, n) = a.matches(q, &al.seq);
+        if n > 0 { m as f64 / n as f64 } else { 0.0 }
+    };
+    let alternatives = hits
         .iter()
-        .take_while(|h| h.0.score == aln.score)
-        .map(|h| h.2.name.clone())
+        .take(MAX_ALTERNATIVES)
+        .map(|h| Alternative { call: h.2.name.clone(), score: h.0.score, identity: identity(&h.0, h.2) })
         .collect();
-    let (m, n) = aln.matches(q, &allele.seq);
     Some(GeneHit {
         call: allele.name.clone(),
         ties,
         score: aln.score,
-        identity: if n > 0 { m as f64 / n as f64 } else { 0.0 },
+        identity: identity(&aln, allele),
         q_start: aln.q_start,
         q_end: aln.q_end,
         g_start: aln.t_start,
         g_end: aln.t_end,
         germline_length: allele.seq.len(),
         functional: allele.functional,
+        forced: forced.is_some(),
+        alternatives,
         aln: Some(aln),
         allele: idx,
     })
@@ -267,18 +300,41 @@ fn offset_hit(mut h: GeneHit, offset: usize) -> GeneHit {
     h
 }
 
-fn assign_v(q: &[u8]) -> Option<GeneHit> {
+fn assign_v(q: &[u8], forced: Option<&str>) -> Option<GeneHit> {
     let r = refs();
     let cands = r.v_candidates(q);
-    let picked: Vec<usize> = if cands.is_empty() {
+    let mut picked: Vec<usize> = if cands.is_empty() {
         r.alleles.iter().enumerate().filter(|(_, a)| a.segment == Segment::V).map(|(i, _)| i).collect()
     } else {
         cands.iter().take(V_CANDIDATES).map(|c| c.0).collect()
     };
-    best_hits(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT, Trim::End).filter(|h| h.score >= MIN_V_SCORE)
+    if let Some(f) = forced {
+        if let Some(i) = r.alleles.iter().position(|a| a.segment == Segment::V && a.name == f) {
+            if !picked.contains(&i) {
+                picked.push(i);
+            }
+        }
+    }
+    let hits = score_all(q, picked.into_iter().map(|i| (i, &r.alleles[i])), &NT, Trim::End);
+    pick(q, &hits, forced).filter(|h| forced.is_some() || h.score >= MIN_V_SCORE)
+}
+
+/// Alleles the user chose instead of the best hits, by segment.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct Overrides {
+    #[serde(default)]
+    pub v: Option<String>,
+    #[serde(default)]
+    pub d: Option<String>,
+    #[serde(default)]
+    pub j: Option<String>,
 }
 
 pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
+    annotate_record_with(id, raw, scheme_name, &Overrides::default())
+}
+
+pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrides) -> Annotation {
     let (seq, kind) = clean(raw);
     let mut out = Annotation { id: id.to_string(), ..Default::default() };
     let scheme: Scheme = scheme_name.parse().unwrap_or(Scheme::IMGT);
@@ -289,7 +345,7 @@ pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
     }
     match kind {
         Kind::Protein => annotate_protein(out, seq, scheme),
-        Kind::Nucleotide => annotate_nt(out, seq, scheme),
+        Kind::Nucleotide => annotate_nt(out, seq, scheme, ov),
     }
 }
 
@@ -302,7 +358,7 @@ fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annota
     out
 }
 
-fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation {
+fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides) -> Annotation {
     out.input_type = "nt".into();
     let r = refs();
     // orientation: whichever strand shares more V k-mers
@@ -313,8 +369,11 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation 
     out.rev_comp = is_rc;
     out.sequence = String::from_utf8_lossy(&q).into_owned();
 
-    let Some(v) = assign_v(&q) else {
-        out.error = Some("no V gene found".into());
+    let Some(v) = assign_v(&q, ov.v.as_deref()) else {
+        out.error = Some(match &ov.v {
+            Some(f) => format!("chosen V allele {f} not found"),
+            None => "no V gene found".into(),
+        });
         out.aa = translate(&q, 0);
         return out;
     };
@@ -324,8 +383,9 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation 
 
     // J: search downstream of the V alignment (allowing a little overlap)
     let j_from = v.q_end.saturating_sub(20);
-    let j = best_hits(&q[j_from..], r.of(&locus, Segment::J), &NT, Trim::Start)
-        .filter(|h| h.score >= MIN_J_SCORE)
+    let j_hits = score_all(&q[j_from..], r.of(&locus, Segment::J), &NT, Trim::Start);
+    let j = pick(&q[j_from..], &j_hits, ov.j.as_deref())
+        .filter(|h| ov.j.is_some() || h.score >= MIN_J_SCORE)
         .map(|h| offset_hit(h, j_from));
 
     // D: between V and J
@@ -333,8 +393,10 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation 
         let d_from = v.q_end;
         let d_to = j.as_ref().map_or(q.len(), |j| j.q_start.max(d_from));
         if d_to > d_from {
-            best_hits(&q[d_from..d_to], r.of(&locus, Segment::D), &NT_UNGAPPED, Trim::None)
-                .filter(|h| h.aln.as_ref().map_or(0, |a| a.matches(&q[d_from..d_to], &r.alleles[h.allele].seq).0) >= MIN_D_MATCHES)
+            let sub = &q[d_from..d_to];
+            let d_hits = score_all(sub, r.of(&locus, Segment::D), &NT_UNGAPPED, Trim::None);
+            pick(sub, &d_hits, ov.d.as_deref())
+                .filter(|h| ov.d.is_some() || h.aln.as_ref().map_or(0, |a| a.matches(sub, &r.alleles[h.allele].seq).0) >= MIN_D_MATCHES)
                 .map(|h| offset_hit(h, d_from))
         } else {
             None
@@ -744,6 +806,43 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
     let c23 = imgt_idx(23);
     let pos_label = |k: usize| out.numbering.iter().find(|x| x.aa_index == k).map_or(String::new(), |x| x.position.clone());
     out.liabilities = liabilities(ab, ds..de, &region_name, &pos_label, &|k| Some(k) == c23 || Some(k) == c104);
+    out.vernier = vernier(&aa, imgt.result.chain);
+}
+
+/// Vernier zone (Foote & Winter 1992), in Kabat numbering.
+const VERNIER_HEAVY: [u8; 16] = [2, 27, 28, 29, 30, 47, 48, 49, 67, 69, 71, 73, 78, 93, 94, 103];
+const VERNIER_LIGHT: [u8; 14] = [2, 4, 35, 36, 46, 47, 48, 49, 64, 66, 68, 69, 71, 98];
+
+/// Residue indices at Vernier positions, found by numbering the antibody with Kabat.
+fn vernier(aa: &str, chain: Chain) -> Vec<usize> {
+    let set: &[u8] = match chain {
+        Chain::IGH => &VERNIER_HEAVY,
+        Chain::IGK | Chain::IGL => &VERNIER_LIGHT,
+        _ => return Vec::new(),
+    };
+    let Ok(k) = number(aa, &[chain], Scheme::Kabat) else { return Vec::new() };
+    k.result
+        .positions
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.insertion.is_none() && set.contains(&p.number))
+        .map(|(i, _)| k.result.query_start + i)
+        .collect()
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct InputRecord {
+    pub id: String,
+    pub sequence: String,
+    #[serde(default)]
+    pub overrides: Overrides,
+}
+
+pub fn annotate_records(records: &[InputRecord], scheme: &str) -> Vec<Annotation> {
+    records
+        .iter()
+        .map(|r| annotate_record_with(&r.id, &r.sequence, scheme, &r.overrides))
+        .collect()
 }
 
 pub fn annotate_text(text: &str, scheme: &str) -> Vec<Annotation> {
