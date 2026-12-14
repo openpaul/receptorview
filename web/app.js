@@ -9,7 +9,6 @@ const pct = (x, d = 1) => (x == null ? "–" : `${(100 * x).toFixed(d)}%`);
 const REGION_LABEL = { fwr1: "FR1", cdr1: "CDR1", fwr2: "FR2", cdr2: "CDR2", fwr3: "FR3", cdr3: "CDR3", fwr4: "FR4" };
 const HEAVY_LIKE = ["IGH", "TRB", "TRD"];
 const CHUNK = 25;
-const CARD_PAGE = 50;
 
 // ---------- worker ----------
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
@@ -30,8 +29,7 @@ const call = (msg) => new Promise((resolve, reject) => {
 let records = [];   // input: {id, sequence, meta, overrides}
 let results = [];   // annotations, results[i] belongs to records[i]
 let selected = 0;
-let view = "table"; // table | cards | pairs
-let cardLimit = CARD_PAGE;
+let view = "table"; // table | pairs (pairs only with cell_id / clone_id)
 let loaded = null;  // {text, records, info} from the last opened file
 let runToken = 0;
 
@@ -70,7 +68,6 @@ async function run() {
   selected = Math.min(selected, results.length - 1);
   if (selected < 0) selected = 0;
   if (view === "pairs" && !hasPairs()) view = "table";
-  cardLimit = CARD_PAGE;
   const n = results.length;
   const failed = results.filter((r) => r.error).length;
   statusEl.textContent = `${parsed.info ? parsed.info + " · " : ""}${n} sequence${n === 1 ? "" : "s"}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`;
@@ -130,44 +127,69 @@ drop.addEventListener("drop", (e) => {
 });
 
 // ---------- reference ----------
-let reference = null; // {info, counts}
+let reference = null; // {info, counts, builtins}
+const REF_KEY = "receptorview-reference";
 function showReference(ref) {
   reference = ref;
-  const { info, counts } = ref;
+  const { info, counts, builtins } = ref;
   const sel = $("#ref-select");
+  const group = $("#ref-builtins");
+  if (builtins && group.children.length !== builtins.length) {
+    group.innerHTML = builtins.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
+  }
   const custom = sel.querySelector('option[value="custom"]');
   custom.hidden = info.builtin;
   custom.textContent = info.builtin ? "" : info.name;
-  sel.value = info.builtin ? "builtin" : "custom";
+  sel.value = info.builtin ? info.id : "custom";
   sel.title = `${info.name}: ${info.sources}`;
   $("#refs").innerHTML = Object.entries(counts)
-    .map(([locus, c]) => `<span title="${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles">${locus}</span>`)
-    .join("");
+    .map(([locus, c]) => `<span title="${locus}: ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles">${locus}</span>`)
+    .join("") + `<span class="src muted" title="${esc(info.sources)}">sources</span>`;
 }
-call({ type: "refs" }).then(({ result }) => showReference(result));
+call({ type: "refs" }).then(({ result }) => {
+  showReference(result);
+  const saved = localStorage.getItem(REF_KEY);
+  if (saved && saved !== result.info.id && result.builtins?.some((b) => b.id === saved)) swapReference({ type: "use-builtin", ref: saved });
+});
 
 async function swapReference(msg) {
   try {
     const { result } = await call(msg);
     showReference(result);
+    if (result.info.builtin) localStorage.setItem(REF_KEY, result.info.id);
     const skipped = result.info.skipped ?? [];
-    statusEl.textContent = `Reference: ${result.info.name}${skipped.length ? ` (${skipped.length} entr${skipped.length === 1 ? "y" : "ies"} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""})` : ""}`;
-    if (records.length) run();
+    const loci = Object.keys(result.counts).join(", ");
+    const note = `Using ${result.info.name} (${loci})${skipped.length ? ` · ${skipped.length} entr${skipped.length === 1 ? "y" : "ies"} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""}` : ""}`;
+    if (!result.info.builtin) {
+      $("#ref-msg").textContent = note;
+      setTimeout(() => $("#ref-panel").classList.add("hidden"), skipped.length ? 6000 : 1500);
+    }
+    statusEl.textContent = note;
+    if (records.length) await run();
+    if (skipped.length && records.length) statusEl.textContent = `${note} · ${statusEl.textContent}`;
   } catch (e) {
-    statusEl.textContent = `Could not load the reference: ${e.message}`;
+    const msgEl = msg.type === "set-reference" ? $("#ref-msg") : statusEl;
+    msgEl.textContent = `Could not load the reference: ${e.message}`;
     showReference(reference);
   }
 }
 $("#ref-select").addEventListener("change", (e) => {
-  if (e.target.value === "load") {
-    $("#ref-file").click();
-    showReference(reference); // until a file is chosen
-  } else if (e.target.value === "builtin") swapReference({ type: "reset-reference" });
+  const v = e.target.value;
+  if (v === "load") {
+    $("#ref-panel").classList.remove("hidden");
+    $("#ref-msg").textContent = "";
+    $("#ref-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    showReference(reference); // keep showing the set in use until a file is loaded
+  } else if (v !== "custom") swapReference({ type: "use-builtin", ref: v });
 });
+$("#ref-close").addEventListener("click", () => $("#ref-panel").classList.add("hidden"));
 $("#ref-file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
-  if (f) swapReference({ type: "set-reference", text: await f.text(), name: f.name.replace(/\.[^.]+$/, "") });
+  if (f) {
+    $("#ref-msg").textContent = "Loading…";
+    swapReference({ type: "set-reference", text: await f.text(), name: f.name.replace(/\.[^.]+$/, "") });
+  }
 });
 
 // ---------- views ----------
@@ -181,29 +203,17 @@ function render() {
   // a single sequence needs no list: its detail (with downloads) follows directly
   $("#batch").classList.toggle("hidden", n <= 1);
   $("#batch-count").textContent = `(${n})`;
-  document.querySelectorAll("[data-view]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.view === view);
-    if (b.dataset.view === "pairs") b.classList.toggle("hidden", !hasPairs());
-  });
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   // one sequence: the detail below says it all
   $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table" || n === 1);
-  $(".view-toggle").classList.toggle("hidden", n === 1);
+  $(".view-toggle").classList.toggle("hidden", n === 1 || !hasPairs());
   $("#batch-hint").textContent = n > 1 && view === "table" ? "click a row for details" : "";
   $("#drop").classList.toggle("has-results", n > 0);
   $("#pairs").classList.toggle("hidden", view !== "pairs");
   const detail = $("#detail");
-  if (view === "table") {
-    renderTable();
-    detail.innerHTML = results[selected] ? detailHTML(results[selected], selected) : "";
-  } else if (view === "pairs") {
-    renderPairs();
-    detail.innerHTML = results[selected] ? detailHTML(results[selected], selected) : "";
-  } else {
-    const shown = results.slice(0, cardLimit);
-    detail.innerHTML = shown.map((r, i) => detailHTML(r, i)).join("") +
-      (n > cardLimit ? `<button type="button" id="more-cards" class="more">Show ${Math.min(CARD_PAGE, n - cardLimit)} more of ${n - cardLimit} remaining</button>` : "");
-    $("#more-cards")?.addEventListener("click", () => { cardLimit += CARD_PAGE; render(); });
-  }
+  if (view === "pairs") renderPairs();
+  else renderTable();
+  detail.innerHTML = results[selected] ? detailHTML(results[selected], selected) : "";
   detail.querySelectorAll("article.seq").forEach((a) => bindDetail(a, +a.dataset.i));
 }
 
@@ -359,7 +369,7 @@ function summaryCard(r) {
       ${r.conserved_trp_phe === false ? `<span class="badge bad">Trp/Phe118 missing</span>` : ""}
       <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} nt`} · ${esc(r.scheme.toUpperCase())} numbering${r.reference ? ` · ${esc(r.reference)}` : ""}</span>
     </div>
-    ${r.error ? `<ul class="notes error"><li>${esc(r.error)}</li></ul>` : ""}
+    ${r.error ? `<ul class="notes error"><li>${esc(r.error)}${r.error.startsWith("No V gene") && reference && !["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"].every((l) => reference.counts[l]) ? ` The reference in use (${esc(reference.info.name)}) only has ${esc(Object.keys(reference.counts).join(", "))} genes.` : ""}</li></ul>` : ""}
     ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
     ${r.error ? "" : `<div class="cdr3-box">
       <div class="stat"><span class="k" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)">Junction (aa)</span><span class="big">${junction}</span></div>

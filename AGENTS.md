@@ -58,13 +58,14 @@ references.
   mismatched end bases are kept.
 - **Germline-reverted sequence:** the whole V(D)J (germline V before and J after the read).
 - **Developability:** pI, charge, GRAVY, MW, ε280, a hydropathy plot, and liability motifs.
-- **Views:** table, all cards, and pairs (grouped by cell or clone).
+- **Views:** table and, with `cell_id` / `clone_id`, pairs. (The all-cards view was dropped.)
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,
   JSON.
 - **Constant genes / isotype:** C call after J, isotype (IgG1 … κ, λ, TRBC1), C track in
   the alignment, AIRR `c_call`.
 - **Adapters:** TSO, TruSeq, P5/P7, Nextera, poly-A/T named in notes and the alignment.
-- **References:** built-in human or a custom FASTA/TSV from the header picker; results and
+- **References:** built-in human, mouse C57BL/6 and BALB/c (IG only), or an uploaded
+  FASTA/TSV (explained in a panel); the built-in choice is kept in localStorage. Results and
   exports name the reference.
 - **3D structure:** ImmuneBuilder (antibody, nanobody, TCR) in a worker; 3Dmol viewer with
   region colours, faded germline-filled residues, selection strip, overlays, PDB/PNG export.
@@ -134,9 +135,8 @@ references.
    `v/d/j/c_cigar` columns from `Annotation.alignment`.
 3. **3D follow-ups:** touch/pointer events for the selection strip; fp16/int8 weights;
    the 4-model ensemble for per-residue error if size allows; γδ TCR caveat.
-4. **References:** bundle more sets selectable in the picker (e.g. mouse IG from OGRDB);
-   optionally remember a custom reference in IndexedDB; show `info.skipped` after
-   re-annotation (it is currently overwritten by the run status).
+4. **References:** mouse TCR (no community set; Ensembl GRCm39 TR genes would need the
+   leader trimmed); optionally remember an uploaded reference in IndexedDB.
 5. **C genes:** report the C sequence and its translation in the sequences card; use C
    to validate the frame past J.
 6. **Smaller items:** a lazily loaded Excel reader to shrink the WASM; a virtualised table
@@ -149,8 +149,9 @@ references.
 - **AIRR export:** `sequence_alignment`, `germline_alignment` and the CIGAR columns are
   empty.
 - **D calls are weak:** at least 5 matching nt is enough.
-- **CDR3/J-only reads:** a read needs a V hit; one under 60 nt only counts with a J after
-  it (else a 35 nt repeat was called TRBV11-1). Reads with no V at all are not annotated.
+- **CDR3/J-only reads:** a read needs a V hit. One under 60 nt counts only if it is solid
+  itself (≥ 40 nt at ≥ 90%) or has a solid J after it (≥ 18 nt at ≥ 80%); otherwise chance
+  hits got through (a 35 nt repeat as TRBV11-1, a TRB read as a mouse IGHV).
 - **Unpaired-cysteine flag:** also fires for germline cysteines (e.g. TRBV20-1 Cys13).
 - **Bundle size:** the WASM grew to 1.9 MB with calamine. It could be split so the Excel
   reader loads lazily.

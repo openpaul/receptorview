@@ -1,6 +1,6 @@
 # receptorview
 
-Human BCR and TCR V(D)J annotation that runs entirely in the browser (Rust → WebAssembly).
+BCR and TCR V(D)J annotation for human, and mouse antibodies, that runs entirely in the browser (Rust → WebAssembly).
 Paste sequences or drop files (FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1);
 sequences never leave the page.
 
@@ -38,9 +38,11 @@ sequences never leave the page.
   TRDC, with AIRR `c_call`. Unresolved subclasses are shown as e.g. “IgG (IgG1/IgG3)”.
 - **Adapters and primers:** the 10x/SMART TSO, Illumina TruSeq, P5/P7, Nextera and
   poly-A/T in the leftover 5′/3′ ends are named in the notes and the alignment.
-- **Swappable reference:** the built-in human set, or load your own FASTA (allele names like
-  `IGHV1-2*02`, `TRBJ2-7*01`, `IGHG1`, `TRAC`; IMGT-style headers and gaps are fine) or a
-  receptorview TSV. The reference in use is named in every result and export.
+- **Germline sets:** built in are human (IG and TR) and mouse C57BL/6 or BALB/c (IG only);
+  the choice is remembered. Or upload your own FASTA (allele names like `IGHV1-2*02`,
+  `TRBJ2-7*01`, `IGHG1`, `TRAC`; IMGT-style headers and gaps are fine) or a receptorview
+  TSV, for another species, a personal genotype or a newer OGRDB release. The set in use is
+  named in every result and export.
 - **Protein input:** numbering, regions and developability only (no gene calls).
 - **Short reads:** any ~100 bp window of a V(D)J is annotated. The read is completed from
   the assigned germlines, that sequence is numbered, and results are mapped back onto the
@@ -85,7 +87,7 @@ is installed system-wide.
 | `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker, `structure.js` + `structure-worker.js` for 3D) |
 | `tools/` | Pinned npm packages and `vendor.mjs`, which fills `web/vendor/` (hyparquet, onnxruntime-web, 3Dmol.js) |
 | `scripts/export_models.py` | ImmuneBuilder → ONNX export (atom building inside the graph), parity-checked against PyTorch |
-| `data/references/human.tsv` | Built-in human references (V/D/J/C), regenerate with `python scripts/fetch_refs.py`. Columns: locus, segment, allele, functional (1/0/?), sequence; the same format loads as a custom reference |
+| `data/references/*.tsv` | Built-in germline sets (human, mouse_c57bl6, mouse_balbc), regenerate with `python scripts/fetch_refs.py`. Columns: locus, segment, allele, functional (1/0/?), sequence; the same format loads as a custom reference |
 | `src/adapters.rs` | Adapter / primer / poly-A recognition in read ends |
 
 ## How it works
@@ -105,6 +107,11 @@ is installed system-wide.
 - TR: [Karolinska Institutet human TCR database](https://gkhlab.gitlab.io/tcr/).
   Corcoran et al., *Immunity* 2023. The authors ask that academic users cite the paper
   and that other users contact them.
+- Mouse IG: OGRDB / AIRR-C mouse sets (CC BY 4.0): C57BL/6 IGH, C57BL/6J IGKV/IGLV,
+  BALB/c IGH, BALB/c/ByJ IGKV/IGLV, IGKJ/IGLJ for all strains. They use OGRDB's own allele
+  labels (e.g. `IGHV-SDOY`), not IMGT names. Constant genes: Ensembl GRCm39 (C57BL/6J) for
+  both strains; Ighg2c is reported as IgG2a/c, since BALB/c IgG2a is its allelic form and
+  not in GRCm39. There is no community mouse TCR set, so mouse has no TR genes.
 
 - 3D: ImmuneBuilder (Abanades et al., *Commun. Biol.* 2023; code BSD-3, weights
   CC BY 4.0, Zenodo 7258553 and 10892159), [ONNX Runtime Web](https://onnxruntime.ai)

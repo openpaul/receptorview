@@ -12,23 +12,53 @@
       <span class="logo" aria-hidden="true">⟨VDJ⟩</span>
       <div>
         <h1>receptorview</h1>
-        <p class="tagline">Human BCR &amp; TCR V(D)J annotation. Runs entirely in your browser; sequences never leave this page.</p>
+        <p class="tagline">BCR &amp; TCR V(D)J annotation for human, and mouse antibodies. Runs entirely in your browser; sequences never leave this page.</p>
       </div>
     </div>
     <div class="refbox">
-      <label>Reference
-        <select id="ref-select" title="Germline reference set">
-          <option value="builtin">Human (built-in)</option>
-          <option value="custom" hidden></option>
-          <option value="load">Load custom reference…</option>
+      <label>Germline genes
+        <select id="ref-select" title="Which germline genes sequences are compared with">
+          <optgroup label="Built in" id="ref-builtins">
+            <option value="human">Human</option>
+          </optgroup>
+          <optgroup label="Your own">
+            <option value="custom" hidden></option>
+            <option value="load">Upload your own germline set…</option>
+          </optgroup>
         </select>
       </label>
-      <input type="file" id="ref-file" accept=".fa,.fasta,.fas,.fna,.txt,.tsv" hidden>
-      <nav class="refs" id="refs" aria-label="Reference summary"></nav>
+      <nav class="refs" id="refs" aria-label="Loci in this reference"></nav>
     </div>
   </header>
 
   <main>
+    <section id="ref-panel" class="card hidden" aria-labelledby="ref-panel-title">
+      <div class="section-head"><h2 id="ref-panel-title">Use your own germline set</h2>
+        <button type="button" class="link" id="ref-close" aria-label="Close">✕</button></div>
+      <p>Compare sequences with germline genes you supply instead of the built-in sets: another
+        species or strain, a personal genotype (for example from TIgGER or IgDiscover), or a newer
+        OGRDB release.</p>
+      <ul class="ref-help">
+        <li><b>FASTA</b>, one gene per entry. The name has to say the locus and segment:
+          <code>IGHV1-2*02</code>, <code>IGHD3-10*01</code>, <code>IGKJ1*01</code>, <code>TRBV20-1*01</code>,
+          constant genes as <code>IGHG1</code>, <code>IGKC</code>, <code>TRAC</code>. IMGT-style headers
+          (<code>X12345|IGHV1-2*02|Homo sapiens|F|…</code>) and gap dots are fine.</li>
+        <li>Or a <b>TSV</b> with the columns locus, segment (V/D/J/C), allele, functional (1/0/?), sequence,
+          like the built-in sets.</li>
+        <li>Entries whose name doesn't say what they are are skipped and listed. J genes need their
+          W/F-G-x-G motif so the CDR3 end can be found.</li>
+      </ul>
+      <pre class="ref-example">&gt;IGHV3-23*01
+GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…
+&gt;IGHJ4*02
+ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
+      <div class="controls">
+        <label class="file primary-file"><input type="file" id="ref-file" accept=".fa,.fasta,.fas,.fna,.txt,.tsv">Choose file…</label>
+        <span class="muted">Stays in this browser tab; after a reload the last built-in set is used again.</span>
+        <span id="ref-msg" class="status" role="status"></span>
+      </div>
+    </section>
+
     <section class="card input-card" id="drop">
       <div class="input-head">
         <label for="seq">Nucleotide or amino-acid sequences: FASTA, or a table pasted from Excel / AIRR TSV</label>
@@ -67,8 +97,7 @@
         <h2>Results <span id="batch-count" class="muted"></span> <small id="batch-hint" class="muted"></small></h2>
         <div class="view-toggle" role="group" aria-label="View">
           <button type="button" data-view="table" class="active">Table</button>
-          <button type="button" data-view="cards">Cards</button>
-          <button type="button" data-view="pairs" class="hidden">Pairs</button>
+          <button type="button" data-view="pairs">Pairs</button>
         </div>
         <div class="actions">
           <button type="button" id="dl-airr">AIRR TSV</button>
@@ -84,7 +113,8 @@
   </main>
 
   <footer>
-    References: <a href="https://ogrdb.airr-community.org">OGRDB / AIRR-C</a> human IG germline sets (CC BY 4.0) ·
+    References: <a href="https://ogrdb.airr-community.org">OGRDB / AIRR-C</a> human and mouse IG germline sets (CC BY 4.0) ·
+    <a href="https://www.ensembl.org">Ensembl</a> constant genes (GRCh38, GRCm39) ·
     <a href="https://gkhlab.gitlab.io/tcr/">KI human TCR database</a> (Corcoran et al., <i>Immunity</i> 2023) ·
     Numbering: <a href="https://github.com/ENPICOM/immunum">immunum</a> (MIT) ·
     3D: <a href="https://github.com/oxpig/ImmuneBuilder">ImmuneBuilder</a> (Abanades et al. 2023; weights CC BY 4.0),
