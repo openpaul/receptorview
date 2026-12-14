@@ -280,6 +280,7 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 /* 3D structure */
 .structure .st-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; margin-top: 0.5rem; }
 .structure .st-viewer { position: relative; height: 460px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.structure .st-viewer.no-gl { height: auto; padding: 1rem; color: var(--muted, #667); }
 .structure .st-strip { grid-column: 1 / -1; font-family: var(--mono); user-select: none; overflow-x: auto; }
 .structure .st-chain { display: flex; gap: 0.5rem; align-items: baseline; margin: 0.25rem 0; }
 .structure .st-chain .lab { min-width: 5rem; color: var(--muted); font-size: 12px; }

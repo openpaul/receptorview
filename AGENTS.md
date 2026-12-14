@@ -121,6 +121,9 @@ references.
   requirement). Trastuzumab Fv vs 1N8Z: 0.47 Å CA RMSD (probably in the training set).
   ImmuneBuilder's glycine atom list repeats "CA" as the CB placeholder; the PDB writer
   skips repeats.
+  PDB chains are H/L for antibodies and the locus letter for TCRs (B/A, D/G). Without
+  WebGL (e.g. a VM without GPU) the card says so and offers the PDB only. Headless check:
+  Playwright Chromium with `--use-angle=swiftshader --enable-unsafe-swiftshader`.
 
 ## Plan for next session
 

@@ -93,7 +93,12 @@ function plan(results, i, partner) {
   const chains = [{ idx: i, r }];
   if (partner != null) chains.push({ idx: partner, r: results[partner] });
   chains.sort((a, b) => (roleOf(a.r) === "H" ? 0 : 1) - (roleOf(b.r) === "H" ? 0 : 1));
-  chains.forEach((c, n) => { c.id = n === 0 && roleOf(c.r) === "H" ? "H" : "L"; c.domain = domainOf(c.r); });
+  chains.forEach((c, n) => {
+    c.role = n === 0 && roleOf(c.r) === "H" ? "H" : "L";
+    // PDB chain IDs: H/L for antibodies, the locus letter for TCRs (B/A, D/G)
+    c.id = kindOf(c.r) === "tcr" ? (locusOf(c.r)?.[2] ?? c.role) : c.role;
+    c.domain = domainOf(c.r);
+  });
   const warnings = []; // shown only when nothing can be modelled
   const info = [];
   let model = null;
@@ -292,12 +297,28 @@ async function show(card, results, i, p, pred) {
   host.innerHTML = "";
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const bg = dark ? "#171b21" : "#ffffff";
+  const base = p.chains.map((c) => String(c.r.id).split(/\s/)[0].replace(/[^\w.-]+/g, "_")).join("_");
+  card.querySelector(".st-pdb").onclick = () => {
+    const blob = new Blob([toPdb(p, pred, true)], { type: "chemical/x-pdb" });
+    save(`${base}_${p.model}.pdb`, URL.createObjectURL(blob));
+  };
+  // Without WebGL (turned off, blocked GPU, some VMs) 3Dmol cannot draw: say so and keep the PDB.
+  const gl = document.createElement("canvas");
+  if (!(gl.getContext("webgl2") || gl.getContext("webgl"))) {
+    host.classList.add("no-gl");
+    host.innerHTML = `<p>This browser has WebGL turned off or unavailable, so the model cannot be drawn here.
+      The prediction worked: download the PDB and open it in PyMOL, ChimeraX or Mol*.</p>`;
+    card.querySelectorAll(".st-overlays, .st-legend, .st-zoom, .st-clear, .st-png, .st-strip, .st-sel").forEach((x) => x.classList.add("hidden"));
+    return;
+  }
+  host.classList.remove("no-gl");
+  card.querySelectorAll(".st-overlays, .st-legend, .st-zoom, .st-clear, .st-png, .st-strip, .st-sel").forEach((x) => x.classList.remove("hidden"));
   const viewer = $3Dmol.createViewer(host, { backgroundColor: bg, antialias: true });
   viewer.addModel(toPdb(p, pred, false), "pdb");
 
   // per-residue info, keyed "chain:resi"
   const info = new Map();
-  for (const c of p.chains) c.domain.forEach((x, j) => info.set(`${c.id}:${j + 1}`, { ...x, chain: c.id, r: c.r }));
+  for (const c of p.chains) c.domain.forEach((x, j) => info.set(`${c.id}:${j + 1}`, { ...x, chain: c.id, role: c.role, r: c.r }));
   // overlays: read indices → residues
   const overlay = {};
   for (const k of Object.keys(OVERLAYS)) overlay[k] = new Set();
@@ -316,7 +337,7 @@ async function show(card, results, i, p, pred) {
     const x = info.get(key);
     if (!x) return "#888888";
     if (selected.has(key)) return COLOURS.selected;
-    const base = COLOURS[x.region] ?? COLOURS[x.chain];
+    const base = COLOURS[x.region] ?? COLOURS[x.role];
     return x.filled ? mix(base, bgMix, 0.65) : base;
   };
   const restyle = () => {
@@ -395,11 +416,6 @@ async function show(card, results, i, p, pred) {
     const byChain = {};
     for (const k of selected) { const [c, r] = k.split(":"); (byChain[c] ??= []).push(+r); }
     viewer.zoomTo({ or: Object.entries(byChain).map(([chain, resi]) => ({ chain, resi })) }, 400);
-  };
-  const base = p.chains.map((c) => String(c.r.id).split(/\s/)[0].replace(/[^\w.-]+/g, "_")).join("_");
-  card.querySelector(".st-pdb").onclick = () => {
-    const blob = new Blob([toPdb(p, pred, true)], { type: "chemical/x-pdb" });
-    save(`${base}_${p.model}.pdb`, URL.createObjectURL(blob));
   };
   card.querySelector(".st-png").onclick = () => save(`${base}_${p.model}.png`, viewer.pngURI());
 
