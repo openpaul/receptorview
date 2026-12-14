@@ -82,7 +82,7 @@ references.
 | **C genes: detect and report constant region / isotype** | **todo** |
 | **Trailing adapters / primers / C after J handled and reported** | **todo** |
 | **Swappable reference sets** (human only for now) | **todo** |
-| **In-browser 3D structure** (predict, view, select residues, export PDB/PNG) | **in progress** |
+| In-browser 3D structure (predict, view, select residues, export PDB/PNG) | done |
 | GitHub repo + Pages deployment | todo (ask first) |
 
 ## Plan for next session
@@ -145,13 +145,18 @@ references.
    - weights should download user side and be cached in the browser, not bundled with the WASM. The user can delete them to free
      space.
 
-   **Status (2026-12-14):** export script, `pixi run vendor`, `pixi run -e models models`, CI
-   steps, `web/structure-worker.js` (ORT, Cache API, delete button) and `web/structure.js`
-   (partner choice, 3Dmol viewer, region colours, faded germline residues, click/drag
-   selection strip, overlays, PDB/PNG export) are written and committed, but **not yet
-   tested in a browser**. Next: run Playwright on the trastuzumab pair and on a fragment,
-   fix what breaks, then README/footer credits for ImmuneBuilder, ONNX Runtime and 3Dmol.
+   **Status (2026-12-14): done and browser-tested** (headless Chromium + SwiftShader):
+   - Trastuzumab Fv: 227 residues, 1.3 s. A lone VH uses the nanobody model. The synthetic
+     heavy + κ fragment pair shows its germline-filled residues faded.
+   - Strip drag/click selection, Vernier overlay, PDB/PNG download and cache deletion all
+     work, with no console errors.
+   - Gotcha: ImmuneBuilder's glycine atom list repeats "CA" as the CB placeholder; the PDB
+     writer must skip repeats.
+   - Still open: γδ TCRs (TCRBuilder2+ is αβ-only, a warning is shown); fp16/int8 weights;
+     the ensemble for error estimates; the 3D card is not tested on mobile/touch (drag uses
+     mouse events only).
 
+   Original 3D plan, for reference:
    Remaining 3D work (original plan):
    - **Build assets, kept out of git:**
      - `pixi run models`: a pixi feature environment with pytorch, onnx and onnxruntime
