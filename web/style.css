@@ -297,3 +297,4 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 .row span.filled, .row .filled { color: var(--muted); opacity: 0.6; font-style: italic; }
 .s-C { color: var(--seg-c); }
 .badge.iso { color: var(--seg-c); border-color: var(--seg-c); font-weight: 600; }
+.s-A { color: var(--muted); }

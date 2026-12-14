@@ -371,7 +371,7 @@ function alignmentCard(r) {
   const blocks = [];
   for (let b = 0; b < meta.length; b += PER) blocks.push(meta.slice(b, b + PER));
 
-  const geneName = { V: r.v?.call, D: r.d?.call, J: r.j?.call, C: r.c?.call, N: "N", 5: "5′", 3: "3′" };
+  const geneName = { V: r.v?.call, D: r.d?.call, J: r.j?.call, C: r.c?.call, A: "adapter", N: "N", 5: "5′", 3: "3′" };
   let prevSeg = null;
   let prevRegion = null;
   const html = blocks.map((blk) => {
@@ -400,7 +400,7 @@ function alignmentCard(r) {
       gaa.push(`<span class="dim">${phase === 1 && gAa ? (aaMut ? gAa : "·") : ""}</span>`);
       // nucleotides
       const mut = c.i >= 0 ? mutByQ.get(c.i) : null;
-      const flank = c.s === "5" || c.s === "3";
+      const flank = c.s === "5" || c.s === "3" || c.s === "A";
       const qCls = m.filled ? "filled" : mut ? `m-${mut.kind === "?" ? "R" : mut.kind}` : flank ? "dim" : "";
       const title = m.filled ? "from germline: not in the read (completed sequence)" : c.i >= 0 ? `query ${c.i + 1}${mut ? ` · ${mut.from}>${mut.to} (${mut.kind})${mut.aa_change ? " " + mut.aa_change : ""}` : ""}` : "deletion";
       qnt.push(`<span class="${qCls}" title="${esc(title)}">${c.q}</span>`);
@@ -422,7 +422,7 @@ function alignmentCard(r) {
       } else if (skip > 0) {
         skip--;
         gHtml += `<span></span>`;
-      } else gHtml += `<span class="s-${s}">${s === "N" ? "·" : s === "5" || s === "3" ? "" : "─"}</span>`;
+      } else gHtml += `<span class="s-${s}">${s === "N" ? "·" : s === "5" || s === "3" ? "" : s === "A" ? "┄" : "─"}</span>`;
     });
     const row = (cls, label, cells) => `<div class="lab">${label}</div><div class="row ${cls}">${Array.isArray(cells) ? cells.join("") : cells}</div>`;
     return `<div class="aln-block">
