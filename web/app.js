@@ -171,12 +171,12 @@ function select(i) {
 function renderTable() {
   const showMeta = hasPairs();
   const t = $("#batch-table");
-  t.innerHTML = `<thead><tr><th>#</th><th>ID</th>${showMeta ? "<th>Cell</th><th>Clone</th>" : ""}<th>Locus</th><th>V</th><th>D</th><th>J</th><th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
+  t.innerHTML = `<thead><tr><th>#</th><th>ID</th>${showMeta ? "<th>Cell</th><th>Clone</th>" : ""}<th>Locus</th><th>V</th><th>D</th><th>J</th><th>C</th><th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
   <tbody>${results.map((r, i) => `<tr data-i="${i}" class="${i === selected && results.length > 1 ? "selected" : ""}">
     <td>${i + 1}</td><td>${esc(r.id)}</td>
     ${showMeta ? `<td class="mono">${esc(r.meta?.cell_id ?? "")}</td><td class="mono">${esc(r.meta?.clone_id ?? "")}</td>` : ""}
     <td>${esc(r.locus ?? r.chain ?? "–")}</td>
-    <td class="mono">${esc(r.v?.call ?? "–")}${r.v?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.d?.call ?? "")}${r.d?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.j?.call ?? "–")}${r.j?.forced ? " ✎" : ""}</td>
+    <td class="mono">${esc(r.v?.call ?? "–")}${r.v?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.d?.call ?? "")}${r.d?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.j?.call ?? "–")}${r.j?.forced ? " ✎" : ""}</td><td title="${esc(r.c?.call ?? "")}">${esc(r.isotype ?? "")}</td>
     <td class="mono">${esc(r.cdr3_aa ?? (r.error ? r.error : "–"))}</td>
     <td>${prodBadge(r)}</td><td class="mono">${r.shm ? pct(r.shm.v_frequency) : "–"}</td>
     <td>${completionLabel(r)}</td></tr>`).join("")}</tbody>`;
@@ -279,6 +279,7 @@ function summaryCard(r) {
       ${r.meta?.cell_id ? `<span class="badge neutral mono" title="cell_id">cell ${esc(r.meta.cell_id)}</span>` : ""}
       ${r.meta?.clone_id ? `<span class="badge neutral mono" title="clone_id">clone ${esc(r.meta.clone_id)}</span>` : ""}
       ${r.locus ? `<span class="badge neutral">${esc(r.locus)}</span>` : r.chain ? `<span class="badge neutral">${esc(r.chain)}</span>` : ""}
+      ${r.isotype ? `<span class="badge iso" title="Constant region after J: ${esc(r.c?.ties?.join(", ") ?? "")}">${esc(r.isotype)}</span>` : ""}
       ${prodBadge(r)}
       ${r.rev_comp ? `<span class="badge neutral" title="The input was the reverse strand">reverse complemented</span>` : ""}
       ${r.stop_codon ? `<span class="badge bad">stop codon</span>` : ""}
@@ -288,7 +289,7 @@ function summaryCard(r) {
       <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} nt`} · ${esc(r.scheme.toUpperCase())} numbering</span>
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}</li></ul>` : ""}
-    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}</div>` : ""}
+    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
     <div class="cdr3-box">
       <div class="stat"><span class="k">Junction (aa): CDR3 between the conserved C and W/F</span><span class="big">${junction}</span></div>
       ${r.cdr3_aa ? `<div class="stat"><span class="k">CDR3 length</span><span class="v">${r.cdr3_aa.length} aa</span></div>` : ""}
@@ -370,7 +371,7 @@ function alignmentCard(r) {
   const blocks = [];
   for (let b = 0; b < meta.length; b += PER) blocks.push(meta.slice(b, b + PER));
 
-  const geneName = { V: r.v?.call, D: r.d?.call, J: r.j?.call, N: "N", 5: "5′", 3: "3′" };
+  const geneName = { V: r.v?.call, D: r.d?.call, J: r.j?.call, C: r.c?.call, N: "N", 5: "5′", 3: "3′" };
   let prevSeg = null;
   let prevRegion = null;
   const html = blocks.map((blk) => {
@@ -626,12 +627,13 @@ function completedFasta(rs) {
 const revcomp = (s) => [...s].reverse().map((b) => ({ A: "T", T: "A", G: "C", C: "G" })[b] ?? "N").join("");
 
 function airrTsv(rs) {
-  const cols = ["sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call", "cell_id", "clone_id",
+  const cols = ["sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call", "c_call", "cell_id", "clone_id",
     "sequence_alignment", "germline_alignment", "junction", "junction_aa", "junction_length", "v_cigar", "d_cigar", "j_cigar",
     "stop_codon", "vj_in_frame", "v_score", "v_identity", "d_score", "d_identity", "j_score", "j_identity",
     "v_sequence_start", "v_sequence_end", "v_germline_start", "v_germline_end",
     "d_sequence_start", "d_sequence_end", "d_germline_start", "d_germline_end",
     "j_sequence_start", "j_sequence_end", "j_germline_start", "j_germline_end",
+    "c_score", "c_identity", "c_sequence_start", "c_sequence_end", "c_germline_start", "c_germline_end",
     "fwr1", "fwr1_aa", "cdr1", "cdr1_aa", "fwr2", "fwr2_aa", "cdr2", "cdr2_aa", "fwr3", "fwr3_aa", "cdr3", "cdr3_aa", "fwr4", "fwr4_aa",
     "sequence_aa", "germline_reverted", "germline_reverted_aa", "completed_sequence", "completed_sequence_aa", "completion_note",
     "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme"];
@@ -660,7 +662,7 @@ function airrTsv(rs) {
       v_mutations: r.shm?.v_mutations, v_mutation_frequency: r.shm?.v_frequency?.toFixed(4), v_mutations_aa: r.aa_mutations?.map((m) => `${m.from}${m.position}${m.to}`).join(","),
       r_cdr: r.shm?.r_cdr, s_cdr: r.shm?.s_cdr, r_fwr: r.shm?.r_fr, s_fwr: r.shm?.s_fr, numbering_scheme: r.scheme,
     };
-    hit("v", r.v, o); hit("d", r.d, o); hit("j", r.j, o);
+    hit("v", r.v, o); hit("d", r.d, o); hit("j", r.j, o); hit("c", r.c, o);
     for (const g of r.regions ?? []) if (g.name !== "cdr3" || !o.cdr3) { o[g.name] = r.input_type === "nt" ? g.nt : ""; o[`${g.name}_aa`] = g.aa; }
     return cols.map((c) => String(o[c] ?? "").replace(/[\t\n]/g, " ")).join("\t");
   });

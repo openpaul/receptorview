@@ -23,6 +23,7 @@
   --seg-d: #9b51e0;
   --seg-j: #1f8a4c;
   --seg-n: #9aa3ad;
+  --seg-c: #c2410c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -47,6 +48,7 @@
     --seg-v: #7d97ff;
     --seg-d: #c08cf5;
     --seg-j: #4cc27f;
+    --seg-c: #fb923c;
   }
 }
 
@@ -293,3 +295,5 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 .strip div.absent { opacity: 0.45; background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(127, 127, 127, 0.18) 5px 7px); }
 .strip div.partial { background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(127, 127, 127, 0.18) 5px 7px); }
 .row span.filled, .row .filled { color: var(--muted); opacity: 0.6; font-style: italic; }
+.s-C { color: var(--seg-c); }
+.badge.iso { color: var(--seg-c); border-color: var(--seg-c); font-weight: 600; }
