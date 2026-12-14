@@ -1,19 +1,31 @@
-// Runs the WASM annotator off the main thread.
-import init, { annotate, reference_summary } from "./pkg/receptorview.js";
+// Runs the WASM annotator and file parsers off the main thread.
+import init, { annotate_records, reference_summary, read_spreadsheet, read_ab1 } from "./pkg/receptorview.js";
 
 const ready = init();
 
 self.onmessage = async ({ data }) => {
   await ready;
   try {
-    if (data.type === "refs") {
-      self.postMessage({ id: data.id, result: JSON.parse(reference_summary()) });
-    } else {
-      const t0 = performance.now();
-      const result = JSON.parse(annotate(data.text, data.scheme));
-      self.postMessage({ id: data.id, result, ms: performance.now() - t0 });
+    let result;
+    const t0 = performance.now();
+    switch (data.type) {
+      case "refs":
+        result = JSON.parse(reference_summary());
+        break;
+      case "annotate":
+        result = JSON.parse(annotate_records(JSON.stringify(data.records), data.scheme));
+        break;
+      case "spreadsheet":
+        result = JSON.parse(read_spreadsheet(data.bytes));
+        break;
+      case "ab1":
+        result = JSON.parse(read_ab1(data.bytes));
+        break;
+      default:
+        throw new Error(`unknown request ${data.type}`);
     }
+    self.postMessage({ id: data.id, result, ms: performance.now() - t0 });
   } catch (e) {
-    self.postMessage({ id: data.id, error: String(e) });
+    self.postMessage({ id: data.id, error: String(e?.message ?? e) });
   }
 };

@@ -21,7 +21,7 @@
   <main>
     <section class="card input-card" id="drop">
       <div class="input-head">
-        <label for="seq">Nucleotide or amino-acid sequence(s), plain or FASTA</label>
+        <label for="seq">Nucleotide or amino-acid sequences: FASTA, or a table pasted from Excel / AIRR TSV</label>
         <div class="examples">
           Examples:
           <button type="button" data-example="heavy" class="link">IGH, mutated</button>
@@ -30,11 +30,11 @@
           <button type="button" data-example="all" class="link">all three</button>
         </div>
       </div>
-      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop a FASTA file anywhere on this card."></textarea>
+      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop files anywhere on this card: FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1."></textarea>
       <div class="controls">
         <label class="file">
-          <input type="file" id="file" accept=".fa,.fasta,.fas,.fna,.txt,.seq">
-          Open FASTA…
+          <input type="file" id="file" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi">
+          Open files…
         </label>
         <label>Numbering
           <select id="scheme">
@@ -49,12 +49,17 @@
         <span id="status" class="status" role="status"></span>
         <button type="button" id="run" class="primary">Annotate</button>
       </div>
-      <div class="drop-hint">Drop FASTA file</div>
+      <div class="drop-hint">Drop FASTA, CSV/TSV, Excel, AIRR or .ab1 files</div>
     </section>
 
     <section id="batch" class="card hidden">
       <div class="section-head">
         <h2>Sequences <span id="batch-count" class="muted"></span></h2>
+        <div class="view-toggle" role="group" aria-label="View">
+          <button type="button" data-view="table" class="active">Table</button>
+          <button type="button" data-view="cards">Cards</button>
+          <button type="button" data-view="pairs" class="hidden">Pairs</button>
+        </div>
         <div class="actions">
           <button type="button" id="dl-airr">AIRR TSV</button>
           <button type="button" id="dl-completed">Completed FASTA</button>
@@ -62,6 +67,7 @@
         </div>
       </div>
       <div class="table-wrap"><table id="batch-table"></table></div>
+      <div id="pairs" class="hidden"></div>
     </section>
 
     <section id="detail"></section>

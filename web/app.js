@@ -1,10 +1,14 @@
-// receptorview UI: input handling, rendering, exports.
+// receptorview UI: input handling, views, rendering, exports.
 import { EXAMPLES } from "./examples.js";
+import { parseText, readFile, toFasta } from "./input.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const pct = (x, d = 1) => (x == null ? "–" : `${(100 * x).toFixed(d)}%`);
 const REGION_LABEL = { fwr1: "FR1", cdr1: "CDR1", fwr2: "FR2", cdr2: "CDR2", fwr3: "FR3", cdr3: "CDR3", fwr4: "FR4" };
+const HEAVY_LIKE = ["IGH", "TRB", "TRD"];
+const CHUNK = 25;
+const CARD_PAGE = 50;
 
 // ---------- worker ----------
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
@@ -22,28 +26,57 @@ const call = (msg) => new Promise((resolve, reject) => {
 });
 
 // ---------- state ----------
-let results = [];
+let records = [];   // input: {id, sequence, meta, overrides}
+let results = [];   // annotations, results[i] belongs to records[i]
 let selected = 0;
+let view = "table"; // table | cards | pairs
+let cardLimit = CARD_PAGE;
+let loaded = null;  // {text, records, info} from the last opened file
+let runToken = 0;
 
-// ---------- input ----------
 const seqEl = $("#seq");
 const statusEl = $("#status");
+const scheme = () => $("#scheme").value;
+const hasPairs = () => results.some((r) => r.meta?.cell_id || r.meta?.clone_id);
 
+// ---------- annotation ----------
 async function run() {
   const text = seqEl.value.trim();
   if (!text) return;
-  statusEl.textContent = "Annotating…";
-  try {
-    const { result, ms } = await call({ type: "annotate", text, scheme: $("#scheme").value });
-    results = result;
-    selected = Math.min(selected, results.length - 1);
-    if (selected < 0) selected = 0;
-    statusEl.textContent = `${results.length} sequence${results.length === 1 ? "" : "s"} · ${ms.toFixed(0)} ms`;
-    renderBatch();
-    renderDetail();
-  } catch (e) {
-    statusEl.textContent = `Error: ${e.message}`;
+  const parsed = loaded && seqEl.value === loaded.text ? loaded : parseText(text);
+  records = parsed.records.map((r) => ({ ...r, overrides: {} }));
+  if (!records.length) { statusEl.textContent = parsed.info || "No sequences found"; return; }
+  const token = ++runToken;
+  const t0 = performance.now();
+  const out = [];
+  for (let i = 0; i < records.length; i += CHUNK) {
+    if (records.length > CHUNK) statusEl.textContent = `Annotating ${i} / ${records.length}…`;
+    else statusEl.textContent = "Annotating…";
+    try {
+      const { result } = await call({ type: "annotate", records: records.slice(i, i + CHUNK).map(({ id, sequence, overrides }) => ({ id, sequence, overrides })), scheme: scheme() });
+      if (token !== runToken) return; // superseded by a newer run
+      out.push(...result);
+    } catch (e) {
+      statusEl.textContent = `Error: ${e.message}`;
+      return;
+    }
   }
+  results = out.map((r, i) => ({ ...r, meta: records[i].meta }));
+  selected = Math.min(selected, results.length - 1);
+  if (selected < 0) selected = 0;
+  if (view === "pairs" && !hasPairs()) view = "table";
+  cardLimit = CARD_PAGE;
+  const n = results.length;
+  statusEl.textContent = `${parsed.info ? parsed.info + " · " : ""}${n} sequence${n === 1 ? "" : "s"} · ${(performance.now() - t0).toFixed(0)} ms`;
+  render();
+}
+
+/** Re-annotate one record after its germline choice changed. */
+async function reannotate(i) {
+  const rec = records[i];
+  const { result } = await call({ type: "annotate", records: [{ id: rec.id, sequence: rec.sequence, overrides: rec.overrides }], scheme: scheme() });
+  results[i] = { ...result[0], meta: rec.meta };
+  render();
 }
 
 $("#run").addEventListener("click", () => { selected = 0; run(); });
@@ -57,23 +90,37 @@ document.querySelectorAll("[data-example]").forEach((b) =>
   b.addEventListener("click", () => {
     const k = b.dataset.example;
     seqEl.value = k === "all" ? Object.values(EXAMPLES).join("\n") : EXAMPLES[k];
+    loaded = null;
     selected = 0;
     run();
   }));
 
-async function loadFile(file) {
-  seqEl.value = await file.text();
+async function loadFiles(files) {
+  statusEl.textContent = "Reading…";
+  const all = [], infos = [];
+  for (const f of files) {
+    try {
+      const { records: recs, info } = await readFile(f, call);
+      all.push(...recs);
+      infos.push(info);
+    } catch (e) {
+      infos.push(`${f.name}: ${e.message}`);
+    }
+  }
+  const text = toFasta(all);
+  loaded = { text, records: all, info: infos.join("; ") };
+  seqEl.value = text;
   selected = 0;
-  run();
+  if (all.length) run();
+  else statusEl.textContent = loaded.info || "No sequences found";
 }
-$("#file").addEventListener("change", (e) => e.target.files[0] && loadFile(e.target.files[0]));
+$("#file").addEventListener("change", (e) => e.target.files.length && loadFiles([...e.target.files]));
 const drop = $("#drop");
 ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("dragging"); }));
 ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); if (t === "drop" || e.target === drop) drop.classList.remove("dragging"); }));
 drop.addEventListener("drop", (e) => {
   drop.classList.remove("dragging");
-  const f = e.dataTransfer.files[0];
-  if (f) loadFile(f);
+  if (e.dataTransfer.files.length) loadFiles([...e.dataTransfer.files]);
 });
 
 call({ type: "refs" }).then(({ result }) => {
@@ -82,25 +129,94 @@ call({ type: "refs" }).then(({ result }) => {
     .join("");
 });
 
-// ---------- batch table ----------
-function renderBatch() {
-  const show = results.length > 1;
-  $("#batch").classList.toggle("hidden", results.length === 0);
-  $("#batch-count").textContent = `(${results.length})`;
+// ---------- views ----------
+document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
+  view = b.dataset.view;
+  render();
+}));
+
+function render() {
+  const n = results.length;
+  $("#batch").classList.toggle("hidden", n === 0);
+  $("#batch-count").textContent = `(${n})`;
+  document.querySelectorAll("[data-view]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+    if (b.dataset.view === "pairs") b.classList.toggle("hidden", !hasPairs());
+  });
+  $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table");
+  $("#pairs").classList.toggle("hidden", view !== "pairs");
+  const detail = $("#detail");
+  if (view === "table") {
+    renderTable();
+    detail.innerHTML = results[selected] ? detailHTML(results[selected], selected) : "";
+  } else if (view === "pairs") {
+    renderPairs();
+    detail.innerHTML = results[selected] ? detailHTML(results[selected], selected) : "";
+  } else {
+    const shown = results.slice(0, cardLimit);
+    detail.innerHTML = shown.map((r, i) => detailHTML(r, i)).join("") +
+      (n > cardLimit ? `<button type="button" id="more-cards" class="more">Show ${Math.min(CARD_PAGE, n - cardLimit)} more of ${n - cardLimit} remaining</button>` : "");
+    $("#more-cards")?.addEventListener("click", () => { cardLimit += CARD_PAGE; render(); });
+  }
+  detail.querySelectorAll("article.seq").forEach((a) => bindDetail(a, +a.dataset.i));
+}
+
+function select(i) {
+  selected = i;
+  render();
+  $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderTable() {
+  const showMeta = hasPairs();
   const t = $("#batch-table");
-  t.innerHTML = `<thead><tr><th>#</th><th>ID</th><th>Locus</th><th>V</th><th>D</th><th>J</th><th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
-  <tbody>${results.map((r, i) => `<tr data-i="${i}" class="${i === selected && show ? "selected" : ""}">
-    <td>${i + 1}</td><td>${esc(r.id)}</td><td>${esc(r.locus ?? r.chain ?? "–")}</td>
-    <td class="mono">${esc(r.v?.call ?? "–")}</td><td class="mono">${esc(r.d?.call ?? "")}</td><td class="mono">${esc(r.j?.call ?? "–")}</td>
+  t.innerHTML = `<thead><tr><th>#</th><th>ID</th>${showMeta ? "<th>Cell</th><th>Clone</th>" : ""}<th>Locus</th><th>V</th><th>D</th><th>J</th><th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
+  <tbody>${results.map((r, i) => `<tr data-i="${i}" class="${i === selected && results.length > 1 ? "selected" : ""}">
+    <td>${i + 1}</td><td>${esc(r.id)}</td>
+    ${showMeta ? `<td class="mono">${esc(r.meta?.cell_id ?? "")}</td><td class="mono">${esc(r.meta?.clone_id ?? "")}</td>` : ""}
+    <td>${esc(r.locus ?? r.chain ?? "–")}</td>
+    <td class="mono">${esc(r.v?.call ?? "–")}${r.v?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.d?.call ?? "")}${r.d?.forced ? " ✎" : ""}</td><td class="mono">${esc(r.j?.call ?? "–")}${r.j?.forced ? " ✎" : ""}</td>
     <td class="mono">${esc(r.cdr3_aa ?? (r.error ? r.error : "–"))}</td>
     <td>${prodBadge(r)}</td><td class="mono">${r.shm ? pct(r.shm.v_frequency) : "–"}</td>
     <td>${completionLabel(r)}</td></tr>`).join("")}</tbody>`;
-  t.querySelectorAll("tbody tr").forEach((tr) => tr.addEventListener("click", () => {
-    selected = +tr.dataset.i;
-    renderBatch();
-    renderDetail();
-    $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
-  }));
+  t.querySelectorAll("tbody tr").forEach((tr) => tr.addEventListener("click", () => select(+tr.dataset.i)));
+}
+
+/** Group chains by cell (or clone) and show them side by side. */
+function renderPairs() {
+  const groups = new Map();
+  results.forEach((r, i) => {
+    const key = r.meta?.cell_id ? `cell ${r.meta.cell_id}` : r.meta?.clone_id ? `clone ${r.meta.clone_id}` : null;
+    if (!key) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  });
+  const chainCell = (i) => {
+    const r = results[i];
+    return `<div class="pair-chain" data-i="${i}" title="Show details">
+      <div><span class="badge neutral">${esc(r.locus ?? "?")}</span> ${prodBadge(r)}</div>
+      <div class="mono">${esc(r.v?.call ?? "–")} · ${esc(r.j?.call ?? "–")}</div>
+      <div class="mono big-cdr3">${esc(r.cdr3_aa ?? r.error ?? "–")}</div>
+      <div class="muted">${r.shm ? `V SHM ${pct(r.shm.v_frequency)}` : ""} · ${esc(r.id)}</div></div>`;
+  };
+  const rows = [...groups.entries()].map(([key, idx]) => {
+    const heavy = idx.filter((i) => HEAVY_LIKE.includes(results[i].locus));
+    const light = idx.filter((i) => !HEAVY_LIKE.includes(results[i].locus));
+    const flags = [];
+    if (!heavy.length) flags.push("no heavy/β/δ chain");
+    if (!light.length) flags.push("no light/α/γ chain");
+    if (heavy.length > 1) flags.push(`${heavy.length} heavy/β/δ chains`);
+    if (light.length > 1) flags.push(`${light.length} light/α/γ chains`);
+    const clones = [...new Set(idx.map((i) => results[i].meta?.clone_id).filter(Boolean))];
+    return `<div class="pair">
+      <div class="pair-head"><strong class="mono">${esc(key)}</strong>${clones.length && key.startsWith("cell") ? ` <span class="muted">clone ${esc(clones.join(", "))}</span>` : ""}
+        ${flags.map((f) => `<span class="badge bad">${esc(f)}</span>`).join(" ")}</div>
+      <div class="pair-body"><div>${heavy.map(chainCell).join("") || '<p class="empty">–</p>'}</div><div>${light.map(chainCell).join("") || '<p class="empty">–</p>'}</div></div>
+    </div>`;
+  });
+  const el = $("#pairs");
+  el.innerHTML = `<p class="muted">${groups.size} group${groups.size === 1 ? "" : "s"} · left: IGH / TRB / TRD, right: IGK / IGL / TRA / TRG</p>${rows.join("")}`;
+  el.querySelectorAll(".pair-chain").forEach((c) => c.addEventListener("click", () => select(+c.dataset.i)));
 }
 
 function prodBadge(r) {
@@ -119,20 +235,33 @@ function completionLabel(r) {
 }
 
 // ---------- detail ----------
-function renderDetail() {
-  const r = results[selected];
-  const el = $("#detail");
-  if (!r) { el.innerHTML = ""; return; }
-  el.innerHTML = [summaryCard(r), alignmentCard(r), `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`, sequencesCard(r)].join("");
-  bindCopy(el, r);
+function detailHTML(r, i) {
+  return `<article class="seq" data-i="${i}">${[summaryCard(r), alignmentCard(r), `<div class="two">${mutationsCard(r)}${developabilityCard(r)}</div>`, sequencesCard(r)].join("")}</article>`;
 }
 
-function geneBox(label, h) {
+function bindDetail(el, i) {
+  bindCopy(el, results[i]);
+  el.querySelectorAll("select.gene-pick").forEach((sel) => sel.addEventListener("change", () => {
+    const seg = sel.dataset.seg;
+    if (sel.value === "") delete records[i].overrides[seg];
+    else records[i].overrides[seg] = sel.value;
+    sel.disabled = true;
+    reannotate(i);
+  }));
+}
+
+function geneBox(label, h, seg) {
   if (!h) return `<div class="gene"><div class="k">${label}</div><div class="v muted">–</div></div>`;
   const ties = h.ties.filter((t) => t !== h.call);
   const func = h.functional === false ? ` <span class="badge bad" title="Non-functional in the reference set">ORF/P</span>` : "";
-  return `<div class="gene"><div class="k"><span>${label}</span><span>${pct(h.identity)} id · ${h.q_end - h.q_start} nt</span></div>
-    <div class="v">${esc(h.call)}${func}</div>
+  const alts = h.alternatives ?? [];
+  const opts = [
+    h.forced ? `<option value="">↺ back to best hit (${esc(alts[0]?.call ?? "")})</option>` : "",
+    ...alts.map((a) => `<option value="${esc(a.call)}" ${a.call === h.call ? "selected" : ""}>${esc(a.call)} · ${pct(a.identity)} · score ${a.score}</option>`),
+  ];
+  if (!alts.some((a) => a.call === h.call)) opts.unshift(`<option selected>${esc(h.call)}</option>`);
+  return `<div class="gene ${h.forced ? "forced" : ""}"><div class="k"><span>${label}${h.forced ? ' <span class="badge neutral" title="Chosen by you, not the best hit">chosen</span>' : ""}</span><span>${pct(h.identity)} id · ${h.q_end - h.q_start} nt</span></div>
+    <select class="gene-pick v" data-seg="${seg}" title="Choose another germline allele">${opts.join("")}</select>${func}
     ${ties.length ? `<div class="ties" title="Equally good alleles">= ${esc(ties.join(", "))}</div>` : ""}</div>`;
 }
 
@@ -145,6 +274,8 @@ function summaryCard(r) {
   return `<section class="card summary">
     <div class="summary-top">
       <h2>${esc(r.id)}</h2>
+      ${r.meta?.cell_id ? `<span class="badge neutral mono" title="cell_id">cell ${esc(r.meta.cell_id)}</span>` : ""}
+      ${r.meta?.clone_id ? `<span class="badge neutral mono" title="clone_id">clone ${esc(r.meta.clone_id)}</span>` : ""}
       ${r.locus ? `<span class="badge neutral">${esc(r.locus)}</span>` : r.chain ? `<span class="badge neutral">${esc(r.chain)}</span>` : ""}
       ${prodBadge(r)}
       ${r.rev_comp ? `<span class="badge neutral" title="The input was the reverse strand">reverse complemented</span>` : ""}
@@ -155,7 +286,7 @@ function summaryCard(r) {
       <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} nt`} · ${esc(r.scheme.toUpperCase())} numbering</span>
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}</li></ul>` : ""}
-    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v)}${["IGH", "TRB", "TRD"].includes(r.locus) ? geneBox("D gene", r.d) : ""}${geneBox("J gene", r.j)}</div>` : ""}
+    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${HEAVY_LIKE.includes(r.locus) ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}</div>` : ""}
     <div class="cdr3-box">
       <div class="stat"><span class="k">Junction (aa): CDR3 between the conserved C and W/F</span><span class="big">${junction}</span></div>
       ${r.cdr3_aa ? `<div class="stat"><span class="k">CDR3 length</span><span class="v">${r.cdr3_aa.length} aa</span></div>` : ""}
@@ -182,6 +313,7 @@ function alignmentCard(r) {
   const frame = r.frame;
   const numByAa = new Map((r.numbering ?? []).map((n) => [n.aa_index, n]));
   const mutByQ = new Map((r.mutations ?? []).filter((m) => m.q_pos >= 0).map((m) => [m.q_pos, m]));
+  const vernier = new Set(r.vernier ?? []);
   const regionAtNt = (i) => r.regions?.find((x) => i >= x.nt_start && i < x.nt_end)?.name;
 
   // per-column metadata
@@ -221,7 +353,8 @@ function alignmentCard(r) {
       const qAa = phase === 1 && k < r.aa.length ? r.aa[k] : "";
       const gAa = phase === 1 ? r.germline_aa?.[k] : null;
       const aaMut = qAa && gAa && qAa !== gAa;
-      qaa.push(`<span class="${qAa === "*" ? "stop" : aaMut ? "aa-mut" : ""}" ${qAa ? `title="${esc(numByAa.get(k)?.position ?? "")} ${qAa}"` : ""}>${qAa}</span>`);
+      const isV = qAa && vernier.has(k);
+      qaa.push(`<span class="${qAa === "*" ? "stop" : aaMut ? "aa-mut" : ""}${isV ? " vernier" : ""}" ${qAa ? `title="${esc(numByAa.get(k)?.position ?? "")} ${qAa}${isV ? " · Vernier residue" : ""}"` : ""}>${qAa}</span>`);
       gaa.push(`<span class="dim">${phase === 1 && gAa ? (aaMut ? gAa : "·") : ""}</span>`);
       // nucleotides
       const mut = c.i >= 0 ? mutByQ.get(c.i) : null;
@@ -270,6 +403,7 @@ function alignmentCard(r) {
       <span><i style="background:var(--cdr1)"></i>CDR1</span>
       <span><i style="background:var(--cdr2)"></i>CDR2</span>
       <span><i style="background:var(--cdr3)"></i>CDR3</span>
+      ${r.vernier?.length ? `<span><u class="vernier-key">X</u> Vernier residue</span>` : ""}
       <span>“.” = identical to germline</span>
     </div>
     <div class="aln">${html}</div>
@@ -288,10 +422,13 @@ function proteinCard(r) {
       if (n && j >= free && (+n.position % 5 === 0 || /[A-Z]$/.test(n.position))) { free = j + n.position.length + 1; return `<span>${n.position}</span>`; }
       return "<span></span>";
     }).join("");
-    const aa = idx.map((k) => `<span class="${byAa.get(k) ? `r-${byAa.get(k).region}` : "dim"}" title="${esc(byAa.get(k)?.position ?? "")}">${r.aa[k]}</span>`).join("");
+    const vern = new Set(r.vernier ?? []);
+    const aa = idx.map((k) => `<span class="${byAa.get(k) ? `r-${byAa.get(k).region}` : "dim"}${vern.has(k) ? " vernier" : ""}" title="${esc(byAa.get(k)?.position ?? "")}${vern.has(k) ? " · Vernier residue" : ""}">${r.aa[k]}</span>`).join("");
     chunks.push(`<div class="aln-block"><div class="lab">${esc(r.scheme.toUpperCase())}</div><div class="row pos">${pos}</div><div class="lab">Sequence</div><div class="row">${aa}</div></div>`);
   }
-  return `<section class="card"><div class="section-head"><h2>Numbered sequence</h2></div><div class="aln">${chunks.join("")}</div></section>`;
+  return `<section class="card"><div class="section-head"><h2>Numbered sequence</h2></div>
+    ${r.vernier?.length ? `<div class="aln-legend"><span><u class="vernier-key">X</u> Vernier residue (Foote &amp; Winter)</span></div>` : ""}
+    <div class="aln">${chunks.join("")}</div></section>`;
 }
 
 // ---------- mutations ----------
@@ -308,6 +445,11 @@ function mutationsCard(r) {
   const aaList = r.aa_mutations.length
     ? `<p class="mono" style="word-break:break-word">${r.aa_mutations.map((m) => `<span class="${m.region.startsWith("cdr") ? "sev-medium" : ""}" title="${REGION_LABEL[m.region] ?? ""}">${m.from}${m.position || m.aa_index + 1}${m.to}</span>`).join(" ")}</p>`
     : "";
+  const vset = new Set(r.vernier ?? []);
+  const vMuts = (r.aa_mutations ?? []).filter((m) => vset.has(m.aa_index));
+  const vernierNote = r.vernier?.length
+    ? `<p class="muted" style="font-size:13px">Vernier residues: ${r.vernier.length}, changed from germline: ${vMuts.length ? `<span class="mono sev-medium">${vMuts.map((m) => `${m.from}${m.position || m.aa_index + 1}${m.to}`).join(" ")}</span>` : "none"}</p>`
+    : "";
   const table = muts.length
     ? `<div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Gene</th><th>Germline pos</th><th>Change</th><th>Type</th><th>Region</th><th>${esc(r.scheme.toUpperCase())}</th><th>aa</th></tr></thead><tbody>
       ${muts.map((m) => `<tr><td>${m.segment}</td><td class="mono">${m.g_pos || ""}</td><td class="mono">${m.from}&gt;${m.to}</td>
@@ -315,7 +457,7 @@ function mutationsCard(r) {
         <td>${REGION_LABEL[m.region] ?? ""}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa_change)}</td></tr>`).join("")}
       </tbody></table></div>`
     : `<p class="empty">No mutations relative to the assigned germline.</p>`;
-  return `<section class="card"><h3>Somatic mutations</h3>${rs}${aaList}${table}</section>`;
+  return `<section class="card"><h3>Somatic mutations</h3>${rs}${aaList}${vernierNote}${table}</section>`;
 }
 
 // ---------- developability ----------
@@ -435,7 +577,7 @@ function completedFasta(rs) {
 const revcomp = (s) => [...s].reverse().map((b) => ({ A: "T", T: "A", G: "C", C: "G" })[b] ?? "N").join("");
 
 function airrTsv(rs) {
-  const cols = ["sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call",
+  const cols = ["sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call", "cell_id", "clone_id",
     "sequence_alignment", "germline_alignment", "junction", "junction_aa", "junction_length", "v_cigar", "d_cigar", "j_cigar",
     "stop_codon", "vj_in_frame", "v_score", "v_identity", "d_score", "d_identity", "j_score", "j_identity",
     "v_sequence_start", "v_sequence_end", "v_germline_start", "v_germline_end",
@@ -458,6 +600,7 @@ function airrTsv(rs) {
   const rows = rs.map((r) => {
     const o = {
       sequence_id: firstWord(r.id),
+      cell_id: r.meta?.cell_id, clone_id: r.meta?.clone_id,
       sequence: r.input_type === "nt" && r.rev_comp ? revcomp(r.sequence) : r.sequence,
       rev_comp: tf(r.rev_comp), productive: tf(r.productive), locus: r.locus ?? r.chain ?? "",
       junction: r.junction, junction_aa: r.junction_aa, junction_length: r.junction?.length,

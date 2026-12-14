@@ -243,3 +243,33 @@ td.mono, .mono { font-family: var(--mono); }
 .seqs dd small { display: block; color: var(--muted); font-family: var(--sans); }
 button.mini { font-size: 11.5px; padding: 0.05rem 0.45rem; }
 .empty { color: var(--muted); font-size: 13px; }
+
+/* view toggle */
+.view-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.view-toggle button { border: none; border-radius: 0; background: transparent; padding: 0.3rem 0.8rem; }
+.view-toggle button + button { border-left: 1px solid var(--line); }
+.view-toggle button.active { background: var(--accent); color: var(--accent-ink); }
+.section-head h2 { margin-right: auto; }
+
+/* cards view: one article per sequence */
+article.seq { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+article.seq + article.seq { padding-top: 1.25rem; border-top: 3px solid var(--line); }
+button.more { justify-self: center; }
+
+/* germline picker */
+select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 0.1rem 0; max-width: 100%; }
+.gene.forced { border-color: var(--warn); }
+
+/* Vernier residues */
+.vernier, .vernier-key { text-decoration: underline 2px var(--seg-d); text-underline-offset: 3px; }
+.vernier-key { font-family: var(--mono); text-decoration-line: underline; }
+
+/* pairs */
+#pairs { display: grid; gap: 0.75rem; }
+.pair { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; }
+.pair-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.4rem; }
+.pair-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.pair-chain { border-radius: 8px; padding: 0.45rem 0.6rem; background: var(--bg); cursor: pointer; font-size: 13px; display: grid; gap: 0.15rem; }
+.pair-chain + .pair-chain { margin-top: 0.4rem; }
+.pair-chain:hover { outline: 1px solid var(--accent); }
+.big-cdr3 { font-weight: 600; font-size: 14px; word-break: break-all; }
