@@ -2,6 +2,7 @@
 name = "receptorview"
 version = "0.1.0"
 edition = "2021"
+description = "In-browser BCR/TCR V(D)J annotation"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
