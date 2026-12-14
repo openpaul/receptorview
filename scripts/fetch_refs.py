@@ -1,4 +1,4 @@
-"""Download human germline references and write data/human_refs.tsv.
+"""Download human germline references and write data/references/human.tsv.
 
 IG (IGH, IGK, IGL): OGRDB / AIRR-C human germline sets (CC BY 4.0)
   https://ogrdb.airr-community.org
@@ -92,4 +92,4 @@ def main(out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "data/human_refs.tsv"))
+    main(Path(sys.argv[1] if len(sys.argv) > 1 else "data/references/human.tsv"))

@@ -77,7 +77,7 @@ is installed system-wide.
 | `web/` | Static site (`app.js` UI, `input.js` file/table parsing, `worker.js` runs the WASM in a Web Worker, `structure.js` + `structure-worker.js` for 3D) |
 | `tools/` | Pinned npm packages and `vendor.mjs`, which fills `web/vendor/` (hyparquet, onnxruntime-web, 3Dmol.js) |
 | `scripts/export_models.py` | ImmuneBuilder → ONNX export (atom building inside the graph), parity-checked against PyTorch |
-| `data/human_refs.tsv` | Germline references, regenerate with `python scripts/fetch_refs.py` |
+| `data/references/human.tsv` | Germline references, regenerate with `python scripts/fetch_refs.py` |
 
 ## How it works
 
