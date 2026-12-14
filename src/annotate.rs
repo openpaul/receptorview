@@ -137,6 +137,10 @@ pub struct Completion {
     /// The numbered variable domain within `aa` (end-exclusive)
     pub domain_start: usize,
     pub domain_end: usize,
+    /// Index in `aa` of the read's first translated residue (`Annotation.aa[0]`); may be negative
+    pub aa_offset: i64,
+    /// Numbering of `aa` (indices into `aa`), including germline-filled residues
+    pub numbering: Vec<Numbered>,
     pub notes: Vec<String>,
 }
 
@@ -782,6 +786,8 @@ fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<
         filled,
         domain_start: 0,
         domain_end: n_aa,
+        aa_offset: 0,
+        numbering: Vec::new(),
         nt: String::from_utf8(nt).ok()?,
         aa,
         added_5prime: added_5,
@@ -943,6 +949,13 @@ fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: Scheme, fram
     if let Some(c) = completed.as_mut() {
         c.domain_start = ds;
         c.domain_end = de;
+        c.aa_offset = off;
+        let mut num: Vec<Numbered> = pos_of_src
+            .iter()
+            .map(|(&s, p)| Numbered { aa_index: s, position: p.clone(), region: region_of_src(s) })
+            .collect();
+        num.sort_by_key(|n| n.aa_index);
+        c.numbering = num;
     }
 }
 

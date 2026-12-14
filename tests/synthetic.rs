@@ -206,6 +206,14 @@ fn short_fragments_100bp() {
             assert!(c.added_5prime > 200, "{ctx}");
             assert_eq!(c.domain_end - c.domain_start, reference.completed.as_ref().unwrap().domain_end - reference.completed.as_ref().unwrap().domain_start, "{ctx}");
             assert!(c.filled[0] && !c.filled[c.filled.len() - 2], "{ctx}");
+            // completed numbering covers the whole domain; read residues line up via aa_offset
+            assert!(c.numbering.first().unwrap().aa_index <= c.domain_start && c.numbering.last().unwrap().aa_index + 1 >= c.domain_end, "{ctx}");
+            let (ca, ra) = (c.aa.as_bytes(), a.aa.as_bytes());
+            for n in &a.numbering {
+                let k = n.aa_index as i64 + c.aa_offset;
+                assert!(k >= 0 && !c.filled[k as usize], "{ctx}");
+                assert_eq!(ca[k as usize], ra[n.aa_index], "{ctx} at {}", n.position);
+            }
         }
     }
 }
