@@ -9,6 +9,8 @@ pub enum Segment {
     V,
     D,
     J,
+    /// Constant gene (5' part: CH1 / C exon 1)
+    C,
 }
 
 #[derive(Debug, Clone)]
@@ -111,13 +113,14 @@ impl Refs {
                 "V" => Segment::V,
                 "D" => Segment::D,
                 "J" => Segment::J,
+                "C" => Segment::C,
                 _ => continue,
             };
             let seq = f[4].as_bytes().to_vec();
             let anchor = match segment {
                 Segment::V => v_anchor(&seq),
                 Segment::J => j_anchor(&seq),
-                Segment::D => None,
+                Segment::D | Segment::C => None,
             };
             alleles.push(Allele {
                 locus: f[0].to_string(),

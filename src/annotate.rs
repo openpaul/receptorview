@@ -15,6 +15,9 @@ const SHORT_V: usize = 60;
 /// About 15 matching nt net; short reads (e.g. 100 bp of FR3-CDR3-FR4) carry little V.
 const MIN_V_SCORE: i32 = 60;
 const MIN_J_SCORE: i32 = 35;
+/// At least ~12 matching nt of constant gene, starting near its 5' end
+const MIN_C_SCORE: i32 = 55;
+const MIN_C_LEN: usize = 12;
 const MIN_D_MATCHES: usize = 5;
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,6 +158,10 @@ pub struct Annotation {
     pub v: Option<GeneHit>,
     pub d: Option<GeneHit>,
     pub j: Option<GeneHit>,
+    /// Constant gene the read runs into after J
+    pub c: Option<GeneHit>,
+    /// Isotype / constant region from `c` (IgG1, IgA2, κ, λ, TRBC1 …), "IgG (IgG1/IgG3)" if unresolved
+    pub isotype: Option<String>,
     /// nt offset of the first codon in `sequence`
     pub frame: usize,
     pub aa: String,
@@ -391,6 +398,8 @@ pub struct Overrides {
     pub d: Option<String>,
     #[serde(default)]
     pub j: Option<String>,
+    #[serde(default)]
+    pub c: Option<String>,
 }
 
 pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
@@ -475,6 +484,20 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
         None
     };
 
+    // C: the constant gene a read may run into after J (10x, RACE and full-length reads)
+    let c = j.as_ref().and_then(|j| {
+        let from = j.q_end;
+        if q.len() < from + MIN_C_LEN {
+            return None;
+        }
+        let sub = &q[from..];
+        let hits = score_all(sub, r.of(&locus, Segment::C), &NT, Trim::None);
+        pick(sub, &hits, ov.c.as_deref())
+            // must start close to the beginning of the C gene, right after J
+            .filter(|h| ov.c.is_some() || (h.score >= MIN_C_SCORE && h.g_start <= 12 && h.q_start <= 30))
+            .map(|h| offset_hit(h, from))
+    });
+
     // germline base per query position, plus alignment columns
     let n = q.len();
     let mut gmap: Vec<Option<(char, u8, usize)>> = vec![None; n]; // (segment, germline base, germline idx)
@@ -533,8 +556,15 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
         push_aln(j, 'J', v.q_end, n, &mut cols, &mut gmap);
     }
     let tail = j.as_ref().map_or(n, |j| j.q_end.max(v.q_end));
-    for i in tail..n {
+    let c_start = c.as_ref().map_or(n, |c| c.q_start.max(tail));
+    for i in tail..c_start {
         cols.push(Column { q: q[i] as char, g: ' ', s: '3', i: i as i64 });
+    }
+    if let Some(c) = &c {
+        push_aln(c, 'C', tail, n, &mut cols, &mut gmap);
+        for i in c.q_end.max(tail)..n {
+            cols.push(Column { q: q[i] as char, g: ' ', s: '3', i: i as i64 });
+        }
     }
 
     // reading frame from the V alignment's 3' end (closest to the junction)
@@ -572,6 +602,8 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     out.v = Some(v.clone());
     out.d = d.clone();
     out.j = j.clone();
+    out.isotype = c.as_ref().map(|c| isotype(&c.ties));
+    out.c = c;
 
     // numbering on the translated query, restricted to the V gene's chain
     let chains: Vec<Chain> = chain_of(&locus).into_iter().collect();
@@ -796,6 +828,40 @@ fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<
         trimmed_3prime,
         notes,
     })
+}
+
+/// Isotype (IG heavy), light-chain type or TR constant gene from the tied C alleles.
+fn isotype(ties: &[String]) -> String {
+    let label = |name: &str| -> String {
+        let gene = name.split('*').next().unwrap_or(name);
+        match gene {
+            "IGHM" => "IgM".into(),
+            "IGHD" => "IgD".into(),
+            "IGHE" => "IgE".into(),
+            "IGHG4D" => "IgG4".into(),
+            "IGKC" => "κ".into(),
+            g if g.starts_with("IGHG") => format!("IgG{}", &g[4..]),
+            g if g.starts_with("IGHA") => format!("IgA{}", &g[4..]),
+            g if g.starts_with("IGLC") => format!("λ ({g})"),
+            g => g.to_string(),
+        }
+    };
+    let mut labels: Vec<String> = ties.iter().map(|t| label(t)).collect();
+    labels.sort();
+    labels.dedup();
+    match labels.as_slice() {
+        [one] => one.clone(),
+        many => {
+            let class: Vec<&str> = many.iter().map(|l| l.trim_end_matches(|c: char| c.is_ascii_digit())).collect();
+            if class.iter().all(|c| *c == class[0]) && class[0].starts_with("Ig") {
+                format!("{} ({})", class[0], many.join("/"))
+            } else if many.iter().all(|l| l.starts_with('λ')) {
+                "λ".into()
+            } else {
+                many.join(" / ")
+            }
+        }
+    }
 }
 
 /// Number the sequence and map regions, positions, junction, properties, liabilities and Vernier

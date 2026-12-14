@@ -159,7 +159,7 @@ fn germline_override_and_alternatives() {
     assert!(!v.forced);
     assert!(v.alternatives.len() > 5);
     let other = v.alternatives.iter().find(|x| !x.call.starts_with("IGHV3-23")).unwrap().call.clone();
-    let ov = receptorview::annotate::Overrides { v: Some(other.clone()), d: None, j: Some("IGHJ6*02".into()) };
+    let ov = receptorview::annotate::Overrides { v: Some(other.clone()), d: None, j: Some("IGHJ6*02".into()), c: None };
     let b = receptorview::annotate::annotate_record_with("o", s, "imgt", &ov);
     assert_eq!(b.v.as_ref().unwrap().call, other);
     assert!(b.v.as_ref().unwrap().forced);
@@ -269,4 +269,41 @@ fn sliding_100bp_windows() {
         }
     }
     assert!(failures.is_empty(), "{} of {checked} windows failed:\n{}", failures.len(), failures.join("\n"));
+}
+
+fn constant(name: &str, len: usize) -> Vec<u8> {
+    let a = refs().alleles.iter().find(|a| a.name == name).unwrap_or_else(|| panic!("no {name}"));
+    a.seq[..len.min(a.seq.len())].to_vec()
+}
+
+/// Reads running past J into the constant gene get a C call and an isotype.
+#[test]
+fn constant_region_and_isotype() {
+    for (v, d, j, c, len, want) in [
+        ("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02", "IGHG1*03", 150, "IgG1"),
+        ("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02", "IGHM*03", 60, "IgM"),
+        ("IGHV1-69*01", Some("IGHD2-2*01"), "IGHJ6*02", "IGHA2*01", 120, "IgA2"),
+        ("IGKV1-39*01", None, "IGKJ1*01", "IGKC", 80, "κ"),
+        ("TRBV20-1*01", Some("TRBD1*01"), "TRBJ2-7*01", "TRBC2", 80, "TRBC"),
+    ] {
+        let mut s = rearrange(v, d, j);
+        s.extend(constant(c, len));
+        for (strand, seq) in [("fwd", s.clone()), ("rev", revcomp(&s))] {
+            let a = annotate_record("c", std::str::from_utf8(&seq).unwrap(), "imgt");
+            let ctx = format!("{c} {strand}: {:?} {:?} {:?}", a.c.as_ref().map(|h| (&h.call, &h.ties)), a.isotype, a.notes);
+            assert!(a.isotype.as_deref().unwrap_or("").starts_with(want), "{ctx}");
+            assert!(a.c.as_ref().unwrap().ties.iter().any(|t| t.starts_with(c.split('*').next().unwrap())), "{ctx}");
+            assert!(a.alignment.iter().any(|col| col.s == 'C'), "{ctx}");
+            // the completed V(D)J still ends at J
+            assert_eq!(a.completed.as_ref().unwrap().added_3prime, 0, "{ctx}");
+            assert_eq!(a.productive, Some(true), "{ctx}");
+        }
+    }
+    // no constant gene, or unrelated sequence after J
+    let mut s = rearrange("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02");
+    let a = annotate_record("x", std::str::from_utf8(&s).unwrap(), "imgt");
+    assert!(a.c.is_none() && a.isotype.is_none());
+    s.extend_from_slice(b"AGATCGGAAGAGCACACGTCTGAACTCCAGTCACATCTCGTATGCCGTCTTCTGCTTG");
+    let a = annotate_record("x", std::str::from_utf8(&s).unwrap(), "imgt");
+    assert!(a.c.is_none(), "{:?}", a.c.as_ref().map(|c| &c.call));
 }
