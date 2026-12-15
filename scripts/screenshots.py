@@ -11,6 +11,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=2, color_scheme="light")
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.goto("http://localhost:8000/"); pg.wait_for_selector("#app-version:not(:empty)", timeout=20000)
+    if pg.locator("#credits-dialog[open]").count(): pg.click("#credits-ok")  # first-visit licence notice
     pg.fill("textarea", demo); pg.click("#run")
     pg.wait_for_selector("#batch-table tbody tr", timeout=30000); time.sleep(2)
     rows = pg.locator("#batch-table tbody tr")
