@@ -234,7 +234,7 @@ fn summary(r: &refs::Refs) -> String {
         .iter()
         .map(|s| serde_json::json!({ "id": s.id, "name": s.name, "versions": s.versions.iter().map(|v| serde_json::json!({ "id": v.id, "date": v.date, "parts": v.parts.iter().filter_map(|k| refs::manifest().parts.get(k)).map(|p| format!("{} {}", p.set, p.version)).collect::<Vec<_>>() })).collect::<Vec<_>>() }))
         .collect();
-    serde_json::json!({ "info": r.info, "counts": m, "builtins": builtins }).to_string()
+    serde_json::json!({ "info": r.info, "counts": m, "builtins": builtins, "off": refs::loci_off() }).to_string()
 }
 
 /// Replace the germline reference with a custom FASTA / TSV (see `refs::parse_custom`).
@@ -269,6 +269,14 @@ pub fn load_version(id: &str, version: &str, texts: &str) -> Result<String, JsEr
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
     refs::load_version(id, version, &texts).map_err(|e| JsError::new(&e))?;
     Ok(reference_summary())
+}
+
+/// Switch a locus on or off: its V genes are searched or not. Returns the reference summary;
+/// annotate again afterwards.
+#[wasm_bindgen]
+pub fn set_locus_on(locus: &str, on: bool) -> String {
+    refs::set_locus_on(locus, on);
+    reference_summary()
 }
 
 /// Switch to the latest version of a built-in reference set (`human`, `mouse_c57bl6`, `mouse_balbc`).

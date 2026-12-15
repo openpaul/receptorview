@@ -170,7 +170,11 @@ function showReference(ref) {
   sel.value = info.builtin ? info.id : "custom";
   sel.title = `${info.name}: ${info.sources}`;
   $("#refs").innerHTML = Object.entries(counts)
-    .map(([locus, c]) => `<span title="${locus}: ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles">${locus}</span>`)
+    .map(([locus, c]) => {
+      const off = (ref.off ?? []).includes(locus);
+      const counts = `${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles`;
+      return `<button type="button" class="loc loc-${esc(locus)}${off ? " off" : ""}" data-locus="${esc(locus)}" aria-pressed="${!off}" title="${esc(`${locus}: ${counts}\n${off ? "Switched off: not searched. Click to switch on." : "Click to switch off: sequences are then not matched to this locus."}`)}">${esc(locus)}</button>`;
+    })
     .join("") + `<span class="src muted" title="${esc([info.sources, ...info.parts.map(partLine)].join("\n"))}">sources</span>`;
 }
 /** "OGRDB IGH_VDJ release 10 (27.05.2026)", "KI TCR … downloaded 15.12.2026", "Ensembl … release 116" */
@@ -203,6 +207,8 @@ call("reference_summary").then(async (ref) => {
       setStatus(`Couldn't restore your last session: ${e.message}`);
     }
   }
+  for (const l of JSON.parse(localStorage.getItem(LOCI_KEY) ?? "[]")) ref = await call("set_locus_on", l, false);
+  showReference(ref);
   const [id, version] = (localStorage.getItem(REF_KEY) ?? "").split("@");
   const known = ref.builtins?.find((b) => b.id === id);
   if (known && (id !== ref.info.id || (version && version !== ref.info.version))) {
@@ -237,6 +243,19 @@ $("#ref-select").addEventListener("change", (e) => {
     $("#ref-panel").showModal();
     showReference(reference); // keep showing the set in use until a file is loaded
   } else if (v !== "custom") swapReference("use_builtin", v);
+});
+const LOCI_KEY = "receptorview-loci-off";
+// click a locus in the bar to switch it off or on, then annotate again
+$("#refs").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-locus]");
+  if (!b) return;
+  const on = b.classList.contains("off");
+  const ref = await call("set_locus_on", b.dataset.locus, on);
+  showReference(ref);
+  localStorage.setItem(LOCI_KEY, JSON.stringify(ref.off));
+  setStatus(`${b.dataset.locus} ${on ? "switched on" : "switched off"}${ref.off.length ? ` · off: ${ref.off.join(", ")}` : ""}`);
+  if (rows.length) await run();
+  autosave();
 });
 $("#ref-version").addEventListener("change", (e) => swapReference("use_version", reference.info.id, e.target.value));
 $("#ref-close").addEventListener("click", () => $("#ref-panel").close());
@@ -363,7 +382,7 @@ const CHAIN_COLUMNS = [
   { key: "ID", sort: (i) => rows[i].id.toLowerCase(), cell: (i) => `<td class="id" title="${esc(rows[i].id)}">${esc(rows[i].id)}</td>` },
   { key: "Cell", wide: true, when: () => rows.some((r) => r.cell_id), sort: (i) => rows[i].cell_id ?? "", cell: (i) => `<td class="mono">${esc(rows[i].cell_id)}</td>` },
   { key: "Clone", wide: true, when: () => rows.some((r) => r.clone_id), sort: (i) => rows[i].clone_id ?? "", cell: (i) => `<td class="mono">${esc(rows[i].clone_id)}</td>` },
-  { key: "Locus", wide: true, sort: (i) => rows[i].locus ?? "~", cell: (i) => `<td${titleAttr(rows[i].locus)}>${esc(rows[i].locus ?? "–")}</td>` },
+  { key: "Locus", wide: true, sort: (i) => rows[i].locus ?? "~", cell: (i) => `<td>${locPill(rows[i].locus, gloss(rows[i].locus))}</td>` },
   { key: "V", sort: (i) => rows[i].v?.call ?? "~", cell: (i) => `<td class="mono">${callOf(rows[i].v)}</td>` },
   { key: "D", wide: true, when: () => rows.some((r) => r.d), sort: (i) => rows[i].d?.call ?? "~", cell: (i) => `<td class="mono">${rows[i].d ? callOf(rows[i].d) : ""}</td>` },
   { key: "J", sort: (i) => rows[i].j?.call ?? "~", cell: (i) => `<td class="mono">${callOf(rows[i].j)}</td>` },
@@ -383,12 +402,12 @@ const RECEPTOR_COLUMNS = [
     cell: (k) => `<td>${statusMark(receptors[k].status, chainsOf(receptors[k]).map((i) => rows[i].note).filter(Boolean).join(" · "))}</td>` },
   { key: "Receptor", title: "Cell id, shared name, or the chain's own name", sort: (k) => receptors[k].name.toLowerCase(),
     cell: (k) => `<td class="id" title="${esc(receptors[k].name)}">${esc(receptors[k].name)}${receptors[k].flags.length ? ` <span class="mark bad" title="${esc(receptors[k].flags.join("\n"))}">!</span>` : ""}</td>` },
-  { key: "H locus", title: "Locus of the heavy, β or δ chain", wide: true, sort: (k) => hv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${esc(hv(receptors[k], (r) => r.locus) ?? "–")}</td>` },
+  { key: "H locus", title: "Locus of the heavy, β or δ chain", wide: true, sort: (k) => hv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${locPill(hv(receptors[k], (r) => r.locus))}</td>` },
   { key: "H V", title: "V gene of the heavy, β or δ chain", sort: (k) => hv(receptors[k], (r) => r.v?.call) ?? "~", cell: (k) => `<td class="mono">${hv(receptors[k], (r) => callOf(r.v)) ?? "–"}</td>` },
   { key: "H J", title: "J gene of the heavy, β or δ chain", wide: true, sort: (k) => hv(receptors[k], (r) => r.j?.call) ?? "~", cell: (k) => `<td class="mono">${hv(receptors[k], (r) => callOf(r.j)) ?? "–"}</td>` },
   { key: "Isotype", wide: true, when: () => rows.some((r) => r.c_call), sort: (k) => hv(receptors[k], (r) => r.isotype) ?? "~", cell: (k) => `<td>${esc(hv(receptors[k], (r) => r.isotype) ?? "")}</td>` },
   { key: "H CDR3", title: "CDR3 (aa) of the heavy, β or δ chain", sort: (k) => hv(receptors[k], (r) => r.cdr3_aa) ?? "~", cell: (k) => `<td class="mono cdr3">${esc(hv(receptors[k], (r) => r.cdr3_aa) ?? "–")}</td>` },
-  { key: "L locus", title: "Locus of the light, α or γ chain", wide: true, sort: (k) => lv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${esc(lv(receptors[k], (r) => r.locus) ?? "–")}</td>` },
+  { key: "L locus", title: "Locus of the light, α or γ chain", wide: true, sort: (k) => lv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${locPill(lv(receptors[k], (r) => r.locus))}</td>` },
   { key: "L V", title: "V gene of the light, α or γ chain", sort: (k) => lv(receptors[k], (r) => r.v?.call) ?? "~", cell: (k) => `<td class="mono">${lv(receptors[k], (r) => callOf(r.v)) ?? "–"}</td>` },
   { key: "L J", title: "J gene of the light, α or γ chain", wide: true, sort: (k) => lv(receptors[k], (r) => r.j?.call) ?? "~", cell: (k) => `<td class="mono">${lv(receptors[k], (r) => callOf(r.j)) ?? "–"}</td>` },
   { key: "L CDR3", title: "CDR3 (aa) of the light, α or γ chain", sort: (k) => lv(receptors[k], (r) => r.cdr3_aa) ?? "~", cell: (k) => `<td class="mono cdr3">${esc(lv(receptors[k], (r) => r.cdr3_aa) ?? "–")}</td>` },
@@ -508,7 +527,9 @@ function renderTable() {
 // ---------- detail: the selected chain's receptor, chains side by side ----------
 const ROLE = { IGH: "heavy", IGK: "κ light", IGL: "λ light", TRB: "β", TRA: "α", TRD: "δ", TRG: "γ" };
 /** "IGH heavy chain" label for card titles. */
-const chainTag = (r) => `<span class="chain-tag" title="${esc(r.id)}">${esc(r.locus ?? r.chain ?? "")}${ROLE[r.locus ?? r.chain] ? ` ${ROLE[r.locus ?? r.chain]}` : ""} · ${esc(r.id.split(/\s/)[0])}</span>`;
+/** A locus as a coloured pill (each locus has its own colour). */
+const locPill = (l, title = "") => (l ? `<span class="loc loc-${esc(l)}"${title ? ` title="${esc(title)}"` : ""}>${esc(l)}</span>` : "–");
+const chainTag = (r) => `<span class="chain-tag" title="${esc(r.id)}">${r.locus ?? r.chain ? locPill(r.locus ?? r.chain) : ""}${ROLE[r.locus ?? r.chain] ? ` ${ROLE[r.locus ?? r.chain]}` : ""} · ${esc(r.id.split(/\s/)[0])}</span>`;
 
 async function renderDetail() {
   const token = ++detailToken;
@@ -590,7 +611,7 @@ function receptorHead(x, cands) {
       ${!x.confident && isPair(x) ? `<button type="button" class="mini" data-confirm="${anchor}:${other}" title="Keep these two together: the pair counts as chosen by you">Confirm pair</button>` : ""}
       <span class="dl-receptor"><span class="muted">Download ${isPair(x) || x.extra.length ? "this receptor" : "this chain"}:</span>
         <button type="button" class="mini" data-dl="airr" title="One AIRR file with a row per chain; paired chains share a cell_id">AIRR TSV</button><button type="button" class="mini" data-dl="completed" title="Completed V(D)J sequences of its chains, FASTA">FASTA</button><button type="button" class="mini" data-dl="json" title="All results for its chains, JSON">JSON</button></span>
-      ${x.extra.length ? `<span class="muted">Also in this cell: ${x.extra.map((i) => `<a href="#" data-goto="${i}">${name(i)} (${esc(rows[i].locus ?? "?")})</a>`).join(", ")}</span>` : ""}
+      ${x.extra.length ? `<span class="muted">Also in this cell: ${x.extra.map((i) => `<a href="#" data-goto="${i}">${name(i)}</a> ${locPill(rows[i].locus)}`).join(", ")}</span>` : ""}
     </div>
   </section>`;
 }
@@ -794,7 +815,7 @@ function summaryCard({ r, hint, strip }) {
       <h2>${esc(r.id)}</h2>
       ${meta.cell_id ? badge("neutral mono", `cell ${meta.cell_id}`, "cell_id") : ""}
       ${meta.clone_id ? badge("neutral mono", `clone ${meta.clone_id}`, "clone_id") : ""}
-      ${r.locus || r.chain ? badge("neutral", r.locus ?? r.chain) : ""}
+      ${r.locus || r.chain ? locPill(r.locus ?? r.chain, gloss(r.locus ?? r.chain)) : ""}
       ${r.isotype ? badge("iso", r.isotype, `Constant region after J: ${r.c?.ties?.join(", ") ?? ""}`) : ""}
       ${r.error ? badge("bad", "not annotated") : prodBadge(r)}
       ${r.rev_comp ? badge("neutral", "reverse complemented", "The input was the reverse strand") : ""}
@@ -999,6 +1020,7 @@ async function openProject(text, how) {
   }
   $("#scheme").value = res.scheme;
   showReference(res.reference);
+  localStorage.setItem(LOCI_KEY, JSON.stringify(res.reference.off ?? []));
   if (res.reference.info.builtin) localStorage.setItem(REF_KEY, refKey(res.reference.info));
   const fasta = await call("input_fasta");
   input = { text: fasta, info: `${how}: ${res.info}` };

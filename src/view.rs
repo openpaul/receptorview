@@ -671,6 +671,8 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
 /// Loci and the reference name, for the "reference lacks this locus" hint.
 pub fn reference_loci() -> (Vec<String>, String) {
     let r = crate::refs::refs();
-    let loci: BTreeMap<&str, ()> = r.alleles.iter().map(|a| (a.locus.as_str(), ())).collect();
-    (loci.keys().map(|s| s.to_string()).collect(), r.info.label())
+    let loci: BTreeMap<&str, ()> = r.alleles.iter().filter(|a| crate::refs::locus_on(&a.locus)).map(|a| (a.locus.as_str(), ())).collect();
+    let off = crate::refs::loci_off();
+    let name = if off.is_empty() { r.info.label() } else { format!("{}, with {} switched off", r.info.label(), off.join(", ")) };
+    (loci.keys().map(|s| s.to_string()).collect(), name)
 }

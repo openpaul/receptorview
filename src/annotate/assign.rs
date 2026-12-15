@@ -97,6 +97,7 @@ pub(super) fn assign_aa(q: &[u8], seg: Segment, locus: Option<&str>, forced: Opt
         .iter()
         .enumerate()
         .filter(|(_, a)| a.segment == seg && locus.is_none_or(|l| a.locus == l) && (seg != Segment::J || a.anchor.is_some()))
+        .filter(|(_, a)| forced.is_some() || crate::refs::locus_on(&a.locus))
         .map(|(i, a)| (local(q, r.translated(i), &AA), i, a))
         .collect();
     hits.sort_by(|a, b| b.0.score.cmp(&a.0.score).then(a.1.cmp(&b.1)));
@@ -119,7 +120,7 @@ pub(super) fn assign_v(q: &[u8], forced: Option<&str>) -> Option<GeneHit> {
     let r = refs();
     let cands = r.v_candidates(q);
     let mut picked: Vec<usize> = if cands.is_empty() {
-        r.alleles.iter().enumerate().filter(|(_, a)| a.segment == Segment::V).map(|(i, _)| i).collect()
+        r.alleles.iter().enumerate().filter(|(_, a)| a.segment == Segment::V && crate::refs::locus_on(&a.locus)).map(|(i, _)| i).collect()
     } else {
         cands.iter().take(V_CANDIDATES).map(|c| c.0).collect()
     };

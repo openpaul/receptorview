@@ -158,6 +158,11 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
   none). Ours stay the calls; the list marks differences with ≠, and the AIRR export
   carries `input_v_call` … next to ours.
+- **Loci:** each locus has its colour (`--loc-IGH` … in style.css, light and dark);
+  `locPill()` in app.js draws it. Clicking a locus in the bar switches it off
+  (`refs::set_locus_on`): its V genes are not searched, so reads of it get no call. The
+  setting is global like the germline set, kept in projects (`loci_off`) and in
+  localStorage.
 - **Downloads are one file:** `Session::export(kind, only)` writes all chains, or a
   receptor's chains, into one file (AIRR: a row per chain, paired chains share a
   cell_id). The detail offers downloads per receptor, not per chain.

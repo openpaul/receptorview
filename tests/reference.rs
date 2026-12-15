@@ -138,4 +138,13 @@ fn versions_from_parts() {
     assert!(matches!(receptorview::project::open(&p), Ok(receptorview::project::Opened::Need { .. })));
     assert!(use_builtin("human"));
     assert!(refs().info.latest);
+
+    // a locus switched off is not searched: a TRB read finds no V, and comes back when on
+    let trb = format!("{}GGGG{}", get("TRBV20-1*01"), get("TRBJ2-7*01"));
+    receptorview::refs::set_locus_on("TRB", false);
+    assert_eq!(receptorview::refs::loci_off(), vec!["TRB".to_string()]);
+    assert!(annotate_record("t", &trb, "imgt").v.is_none());
+    assert_eq!(annotate_record("h", &read_seq, "imgt").locus.as_deref(), Some("IGH"));
+    receptorview::refs::set_locus_on("TRB", true);
+    assert_eq!(annotate_record("t", &trb, "imgt").locus.as_deref(), Some("TRB"));
 }

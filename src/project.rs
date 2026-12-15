@@ -63,6 +63,9 @@ pub struct Project {
     /// the change log
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<Change>,
+    /// loci switched off
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loci_off: Vec<String>,
 }
 
 /// The text of an uploaded germline set, kept for saving: `(name, text)`.
@@ -105,6 +108,7 @@ impl Session {
             pairs: self.manual.pairs.clone(),
             single: self.manual.single.iter().copied().collect(),
             log: self.log.clone(),
+            loci_off: refs::loci_off(),
         }
     }
 
@@ -153,6 +157,7 @@ pub fn open(text: &str) -> Result<Opened, String> {
             remember_custom(name, text);
         }
     }
+    refs::set_loci_off(&p.loci_off);
     let n = p.records.len();
     let chosen = p.records.iter().filter(|r| !r.alleles.is_empty()).count();
     let pairs = p.pairs.len();

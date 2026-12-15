@@ -140,6 +140,36 @@ static LOADED: [OnceLock<Refs>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock
 /// A reference set replacing the default (human) one. Custom sets are leaked: swaps are rare
 /// and an annotation may still hold `&'static` alleles of the previous set.
 static CURRENT: RwLock<Option<&'static Refs>> = RwLock::new(None);
+/// Loci the user switched off: their V genes are not searched (whatever the set).
+static OFF: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Switch a locus on or off for annotation.
+pub fn set_locus_on(locus: &str, on: bool) {
+    if let Ok(mut off) = OFF.write() {
+        off.retain(|l| l != locus);
+        if !on {
+            off.push(locus.to_string());
+            off.sort();
+        }
+    }
+}
+
+pub fn locus_on(locus: &str) -> bool {
+    OFF.read().map_or(true, |off| !off.iter().any(|l| l == locus))
+}
+
+/// The loci switched off, sorted.
+pub fn loci_off() -> Vec<String> {
+    OFF.read().map(|o| o.clone()).unwrap_or_default()
+}
+
+/// Replace the switched-off loci (a project's).
+pub fn set_loci_off(loci: &[String]) {
+    if let Ok(mut off) = OFF.write() {
+        *off = loci.to_vec();
+        off.sort();
+    }
+}
 /// Older versions loaded so far, by (species, version); leaked like custom sets.
 static OLDER: Mutex<Vec<(String, String, &'static Refs)>> = Mutex::new(Vec::new());
 
@@ -453,7 +483,7 @@ impl Refs {
                 }
             }
         }
-        let mut v: Vec<(usize, u32)> = counts.into_iter().map(|(a, c)| (a as usize, c)).collect();
+        let mut v: Vec<(usize, u32)> = counts.into_iter().map(|(a, c)| (a as usize, c)).filter(|(a, _)| locus_on(&self.alleles[*a].locus)).collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v
     }

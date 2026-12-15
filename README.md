@@ -39,6 +39,8 @@ sequences never leave the page.
 - **Inputs:** FASTA or bare sequences; CSV/TSV/Excel tables (the sequence and ID
   columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
   Sanger `.ab1` traces (the instrument's base calls, no QC).
+- **Loci:** each locus has its own colour. Click a locus in the bar to switch it off
+  (for example TCR genes when you only have antibodies); its genes are then not searched.
 - **Germline versions:** pick a species and a version of its germline set (latest by
   default). Versions follow the OGRDB set releases; results and exports name the version
   used, e.g. “Human 20260527”. The TCR genes (KI database, which publishes no versions)
