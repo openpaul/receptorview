@@ -61,7 +61,20 @@ impl Session {
     fn annotate_one(&self, i: usize) -> Annotation {
         let (rec, ov) = &self.records[i];
         let cur = self.curation.get(i).cloned().unwrap_or_default();
-        let mut a = annotate_record_with(&rec.id, cur.sequence.as_deref().unwrap_or(&rec.sequence), &self.scheme, ov);
+        // an allele chosen under another germline set may not exist in this one: annotate by best
+        // hit instead of failing (the choice stays in the project, so it returns with its set)
+        let mut use_ov = ov.clone();
+        let mut dropped = Vec::new();
+        let known = |n: &str| crate::refs::refs().alleles.iter().any(|a| a.name == n);
+        for slot in [&mut use_ov.v, &mut use_ov.d, &mut use_ov.j, &mut use_ov.c] {
+            if slot.as_deref().is_some_and(|n| !known(n)) {
+                dropped.extend(slot.take());
+            }
+        }
+        let mut a = annotate_record_with(&rec.id, cur.sequence.as_deref().unwrap_or(&rec.sequence), &self.scheme, &use_ov);
+        if !dropped.is_empty() {
+            a.notes.push(format!("Your choice of {} is not in this germline set, so the best hit is used.", dropped.join(", ")));
+        }
         a.meta = rec.meta.clone();
         a.input_calls = crate::annotate::input_calls(&a);
         if cur.sequence.is_some() {
