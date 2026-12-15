@@ -265,6 +265,13 @@ fn curation_changes_are_logged_and_exported() {
     // cut 6 more read bases at the 5' end: filled from germline instead
     s.set_ends(0, receptorview::annotate::Ends { cut_5: 6, ..Default::default() }).unwrap();
     assert_eq!(s.results[0].completed.as_ref().unwrap().added_5prime, added + 6);
+    // the alignment shows the 6 cut read bases as cut (not as filled germline before them)
+    let d: serde_json::Value = serde_json::from_str(&s.detail(0, 60, receptorview::structure::Partner::None).unwrap()).unwrap();
+    let cells: Vec<&serde_json::Value> = d["alignment"]["blocks"].as_array().unwrap().iter().flat_map(|b| b.as_array().unwrap()).flat_map(|row| row["cells"].as_array().unwrap()).collect();
+    let cut: Vec<&serde_json::Value> = cells.iter().copied().filter(|c| c["c"] == "cut").collect();
+    assert_eq!(cut.len(), 6);
+    assert!(cut.iter().all(|c| c["e"] == "5" && c["q"].is_u64()));
+    assert_eq!(d["alignment"]["filled_5"], added);
 
     // receptor status from its chains
     let r = s.receptors().into_iter().find(|r| r.heavy == Some(0)).unwrap();

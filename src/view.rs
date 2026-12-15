@@ -107,6 +107,9 @@ pub struct Cell {
     /// a label in small type that may run over the following blank cells
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub s: bool,
+    /// end of the sequence ('5' or '3') of a germline-filled or cut base, for the end editor
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub e: Option<char>,
 }
 
 fn cell(t: impl Into<String>, c: impl Into<String>) -> Cell {
@@ -414,6 +417,9 @@ struct Col {
     /// index into the read; -1 deletion, -2 germline-filled
     i: i64,
     filled: bool,
+    /// '5'/'3': germline-filled at that end, or a read base the user cut there
+    end: Option<char>,
+    cut: bool,
     /// residue index in the read's translation (may be outside it)
     k: i64,
     /// position in the codon, -1 outside the reading frame
@@ -447,26 +453,44 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
             let nt = c.nt.as_bytes();
             let read_len = seq_len.saturating_sub(c.trimmed_5prime + c.trimmed_3prime);
             let fill = |t: usize, s: char| (Column { q: (nt[t] as char).to_ascii_lowercase(), g: nt[t] as char, s, i: -2 }, t);
-            let f5 = (0..c.added_5prime).map(|t| fill(t, 'V')).collect();
+            // germline that stands in for cut read bases is drawn under those bases, not before them
+            let cut5 = if c.added_5prime > 0 { c.cut_5.min(c.added_5prime) } else { 0 };
             let tail = nt.len().saturating_sub(c.added_5prime + read_len);
+            let cut3 = if c.added_3prime > 0 { c.cut_3.min(tail) } else { 0 };
+            let f5 = (0..c.added_5prime - cut5).map(|t| fill(t, 'V')).collect();
             let seg3 = if r.j.is_some() { 'J' } else { '3' };
-            let f3 = (0..tail).map(|j| fill(c.added_5prime + read_len + j, seg3)).collect();
+            let f3 = (cut3..tail).map(|j| fill(c.added_5prime + read_len + j, seg3)).collect();
             let (t5, t3, a5) = (c.trimmed_5prime as i64, c.trimmed_3prime as i64, c.added_5prime as i64);
-            let n = seq_len as i64;
-            (f5, f3, Box::new(move |i: i64| (i >= t5 && i < n - t3).then(|| (i - t5 + a5) as usize)))
+            let (n, len) = (seq_len as i64, nt.len() as i64);
+            let (lo, hi) = (t5 - cut5 as i64, n - t3 + cut3 as i64);
+            (f5, f3, Box::new(move |i: i64| (i >= lo && i < hi && i - t5 + a5 < len).then(|| (i - t5 + a5) as usize)))
         }
         None => (vec![], vec![], Box::new(|_| None)),
     };
     let (filled_5, filled_3) = (fill5.len(), fill3.len());
+    let cut_at = |i: i64| -> Option<char> {
+        let c = c5?;
+        let i = usize::try_from(i).ok()?;
+        if i >= c.read_from && i < c.read_from + c.cut_5 {
+            Some('5')
+        } else if i < c.read_to && i + c.cut_3 >= c.read_to {
+            Some('3')
+        } else {
+            None
+        }
+    };
 
     let mut last_q = -1i64;
     let mut cols: Vec<Col> = Vec::new();
     let sources = fill5
         .into_iter()
-        .map(|(c, t)| (c, Some(t), true))
-        .chain(r.alignment.iter().map(|c| (c.clone(), if c.i >= 0 { t_of(c.i) } else { None }, false)))
-        .chain(fill3.into_iter().map(|(c, t)| (c, Some(t), true)));
-    for (c, t, filled) in sources {
+        .map(|(c, t)| (c, Some(t), Some('5')))
+        .chain(r.alignment.iter().map(|c| (c.clone(), if c.i >= 0 { t_of(c.i) } else { None }, None)))
+        .chain(fill3.into_iter().map(|(c, t)| (c, Some(t), Some('3'))));
+    for (c, t, fill_end) in sources {
+        let filled = fill_end.is_some();
+        let cut_end = if filled { None } else { cut_at(c.i) };
+        let (end, cut) = (fill_end.or(cut_end), cut_end.is_some());
         let qi = if c.i >= 0 { c.i } else { last_q };
         if c.i >= 0 {
             last_q = c.i;
@@ -483,6 +507,8 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                     s: c.s,
                     i: c.i,
                     filled,
+                    end,
+                    cut,
                     k: s as i64 - c5.aa_offset,
                     phase: (t % 3) as i64,
                     num: n,
@@ -500,6 +526,8 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                     s: c.s,
                     i: c.i,
                     filled,
+                    end,
+                    cut,
                     k,
                     phase: if inframe { (c.i - frame) % 3 } else { -1 },
                     num: if k >= 0 { num_by_aa.get(&(k as usize)).map(|n| (*n).clone()) } else { None },
@@ -601,6 +629,8 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 let flank = matches!(m.s, '5' | '3' | 'A');
                 let q_cls = if m.filled {
                     "filled".to_string()
+                } else if m.cut {
+                    "cut".to_string()
                 } else if let Some(x) = mutation {
                     format!("m-{}", if x.kind == '?' { 'R' } else { x.kind })
                 } else if flank {
@@ -610,6 +640,8 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 };
                 let title = if m.filled {
                     "from germline: not in the read (completed sequence)".to_string()
+                } else if m.cut {
+                    format!("query {} · cut by you: not in the completed sequence", m.i + 1)
                 } else if m.i >= 0 {
                     format!(
                         "query {}{}",
@@ -625,7 +657,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 } else {
                     "deletion".into()
                 };
-                qnt.push(Cell { q: (m.i >= 0 && !m.filled).then_some(m.i as usize), t: m.q.to_string(), c: q_cls, h: title, s: false });
+                qnt.push(Cell { q: (m.i >= 0 && !m.filled).then_some(m.i as usize), t: m.q.to_string(), c: q_cls, h: title, s: false, e: m.end });
                 let g = if m.g == ' ' {
                     String::new()
                 } else if m.g == m.q && !m.filled {

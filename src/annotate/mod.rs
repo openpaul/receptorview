@@ -150,6 +150,12 @@ pub struct Completion {
     pub added_3prime: usize,
     pub trimmed_5prime: usize,
     pub trimmed_3prime: usize,
+    /// The read part before the user's cuts (read coordinates, end-exclusive)
+    pub read_from: usize,
+    pub read_to: usize,
+    /// Read bases cut by the user at each end (as applied: at least 30 nt stay)
+    pub cut_5: usize,
+    pub cut_3: usize,
     /// Per residue of `aa`: filled in from germline (true) or present in the read (false)
     pub filled: Vec<bool>,
     /// The numbered variable domain within `aa` (end-exclusive)

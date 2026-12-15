@@ -55,10 +55,11 @@ sequences never leave the page. Version 0.1 (alpha).
   compared with receptorview's; differences are marked ≠ and can be filtered, and the AIRR
   export has both. receptorview's own calls are used for everything else.
 - **Curation:** mark receptors reviewed, flagged or excluded (keys r, f, x, u), add notes,
-  correct the locus or productivity, choose other alleles, fix bases by clicking them in
-  the alignment (the read is annotated again; the original is kept), and decide how the
-  ends of the completed sequence are made (fill from germline or not, cut more read
-  bases). Export → Curated AIRR TSV leaves out excluded chains and adds your status,
+  correct the locus or productivity, and choose other alleles. The sequence itself is
+  edited in the alignment: click a base to fix or delete it, or to trim the read from
+  there to the end (trimmed bases stay visible, struck through); click a base filled in
+  from germline to stop filling that end. The read is annotated again each time, and
+  the original is kept. Export → Curated AIRR TSV leaves out excluded chains and adds your status,
   notes and changes; Change log lists every change with its time.
 - **Projects:** your sequences, chosen alleles, pairs and settings are kept in the
   browser and come back when you reopen the page. Project → Save project file downloads

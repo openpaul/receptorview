@@ -676,20 +676,11 @@ async function setStatus_(chains, st, next) {
   }
 }
 
-/** The chain's status, note, corrections, ends and fixed bases. */
+/** The chain's status, note and corrections (ends and bases are edited in the alignment). */
 function curationCard({ r }) {
   const st = r.curation?.status ?? "new";
   const c = r.curation ?? {};
   const loci = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"];
-  const comp = r.completed;
-  const e = r.ends ?? {};
-  const end = (k, label, added, missingWhat) => comp ? `<div class="end">
-      <span class="k">${label}</span>
-      <span>${added ? `${added} ${ab("nt")} of ${esc(missingWhat)} filled from germline` : `nothing filled`}</span>
-      <label title="Fill bases the read lacks from the germline gene, so the sequence starts at FR1 codon 1 / ends with the full J"><input type="checkbox" data-end="no_fill_${k}"${e[`no_fill_${k}`] ? "" : " checked"}> fill from germline</label>
-      <label title="Leave out this many more bases of the read at this end (for example poor sequence quality); they are filled from germline when filling is on">cut <input type="number" min="0" max="60" step="1" data-end="cut_${k}" value="${e[`cut_${k}`] ?? 0}"> ${ab("nt")} more</label>
-    </div>` : "";
-  const fixes = c.fixes ?? [];
   return `<section class="card curation">
     <div class="section-head"><h2>Curation ${chainTag(r)}</h2>
       <label class="bar-field">Status <select data-cur="status">${Object.entries(STATUS_MARK).map(([k, [sign, , t]]) => `<option value="${k}"${k === st ? " selected" : ""}>${sign} ${k === "new" ? "to review" : k}</option>`).join("")}</select></label></div>
@@ -698,42 +689,59 @@ function curationCard({ r }) {
       <label>Locus <select data-cur="locus"><option value="">${c.locus ? "↺ as annotated" : `as annotated (${esc(r.locus ?? "none")})`}</option>${loci.map((l) => `<option value="${l}"${c.locus === l ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       <label>Productive <select data-cur="productive"><option value="">${c.productive != null ? "↺ as annotated" : `as annotated (${r.productive == null ? "n/a" : r.productive ? "yes" : "no"})`}</option><option value="T"${c.productive === true ? " selected" : ""}>yes</option><option value="F"${c.productive === false ? " selected" : ""}>no</option></select></label>
     </div>
-    ${comp ? `<div class="ends"><div class="muted small">Ends of the completed sequence</div>
-      ${end("5", "5′", comp.added_5prime, r.v?.call ?? "V")}${end("3", "3′", comp.added_3prime, r.j?.call ?? "J")}</div>` : ""}
-    <div class="fixes">${fixes.length ? `Fixed: <span class="mono">${fixes.map((f) => (!f.from ? `${f.pos + 1}ins${f.to}` : !f.to ? `${f.pos + 1}del${f.from}` : `${f.pos + 1}${f.from}>${f.to}`)).join(", ")}</span>
-      <button type="button" class="mini" data-undo-fix title="Undo the last fixed base">Undo last</button>` : `<span class="muted small">${r.alignment || r.input_type === "nt" ? "Click a base of your sequence in the alignment to fix it." : ""}</span>`}</div>
     ${r.edits ? `<div class="muted small" title="As written to the curated AIRR file (curation_edits)">Changed by you: ${esc(r.edits)}</div>` : ""}
   </section>`;
 }
 
 function bindCuration(el, d, i) {
-  // click a base of the read in the alignment to fix it
-  el.querySelectorAll(".aln [data-q]").forEach((cell) => cell.addEventListener("click", () => openFixer(cell, i, +cell.dataset.q, d.r.sequence[+cell.dataset.q])));
+  bindSequenceEditor(el, d, i);
   const card = el.querySelector(".curation");
   if (!card) return;
   card.querySelector('[data-cur="status"]').addEventListener("change", (e) => setStatus_([i], e.target.value, false));
   const note = card.querySelector('[data-cur="note"]');
   note.addEventListener("change", () => curate("set_note", i, note.value));
   ["locus", "productive"].forEach((f) => card.querySelector(`[data-cur="${f}"]`).addEventListener("change", (e) => curate("correct", i, f, e.target.value)));
-  card.querySelectorAll("[data-end]").forEach((inp) => inp.addEventListener("change", () => {
-    const ends = {};
-    card.querySelectorAll("[data-end]").forEach((x) => {
-      if (x.type === "checkbox") ends[x.dataset.end] = !x.checked;
-      else ends[x.dataset.end] = Math.max(0, Math.min(60, +x.value || 0));
-    });
-    curate("set_ends", i, JSON.stringify(ends));
-  }));
-  card.querySelector("[data-undo-fix]")?.addEventListener("click", () => curate("undo_fix", i));
 }
 
-/** A small form at a base: type the right base(s), or delete it. */
-function openFixer(cell, i, pos, base) {
+/** Clicks in the alignment: fix or trim at a read base, stop filling at a germline base,
+ *  and the end editor's buttons. */
+function bindSequenceEditor(el, d, i) {
+  const r = d.r;
+  const setEnds = async (patch, msg) => {
+    if (await curate("set_ends", i, JSON.stringify({ ...(r.ends ?? {}), ...patch }))) setStatus(msg);
+  };
+  el.querySelectorAll(".aln [data-q]").forEach((cell) => cell.addEventListener("click", () => openFixer(cell, i, +cell.dataset.q, r.sequence[+cell.dataset.q], trimChoices(r, +cell.dataset.q, cell.dataset.end), setEnds)));
+  el.querySelectorAll(".aln [data-end]:not([data-q])").forEach((cell) => {
+    cell.title = `${cell.title} · click to stop filling the ${cell.dataset.end}′ end from germline`;
+    cell.addEventListener("click", () => setEnds({ [`no_fill_${cell.dataset.end}`]: true }, `${cell.dataset.end}′ end no longer filled from germline`));
+  });
+  el.querySelectorAll(".seq-editor [data-ends]").forEach((b) => b.addEventListener("click", () => setEnds(JSON.parse(b.dataset.ends), "Ends changed")));
+  el.querySelector(".seq-editor [data-undo-fix]")?.addEventListener("click", () => curate("undo_fix", i));
+}
+
+/** Trim buttons for a read base: cut the read up to it (5′) or from it (3′), or, on a base
+ *  already cut, keep the read from there. */
+function trimChoices(r, pos, cutEnd) {
+  const c = r.completed;
+  if (!c || pos < c.read_from || pos >= c.read_to) return [];
+  const fill = (k) => (r.ends?.[`no_fill_${k}`] ? "" : "; germline fills in");
+  if (cutEnd === "5") return [{ label: "Keep from here", title: "Trim the 5′ end only up to the base before this one", patch: { cut_5: pos - c.read_from }, msg: "5′ trim shortened" }];
+  if (cutEnd === "3") return [{ label: "Keep to here", title: "Trim the 3′ end only after this base", patch: { cut_3: c.read_to - pos - 1 }, msg: "3′ trim shortened" }];
+  const mid = (c.read_from + c.read_to) / 2;
+  return pos < mid
+    ? [{ label: `Trim 5′ to here`, title: `Cut the read's first ${pos - c.read_from + 1} nt, up to and including this base${fill("5")}`, patch: { cut_5: pos - c.read_from + 1 }, msg: `5′ end trimmed by ${pos - c.read_from + 1} nt` }]
+    : [{ label: `Trim 3′ from here`, title: `Cut the read's last ${c.read_to - pos} nt, from this base on${fill("3")}`, patch: { cut_3: c.read_to - pos }, msg: `3′ end trimmed by ${c.read_to - pos} nt` }];
+}
+
+/** A small form at a base: type the right base(s), delete it, or trim the read there. */
+function openFixer(cell, i, pos, base, trims = [], setEnds = null) {
   document.querySelector(".fixer")?.remove();
   const box = document.createElement("form");
   box.className = "fixer card";
   box.innerHTML = `<div class="small">Base ${pos + 1} of the read: <b class="mono">${esc(base)}</b></div>
     <div class="row"><input class="mono" maxlength="12" value="${esc(base)}" aria-label="Correct base(s)" title="One base replaces it; several replace it with those (insertion); A, C, G, T or N">
     <button type="submit" class="mini primary">Fix</button><button type="button" class="mini" data-del title="Delete this base">Delete</button><button type="button" class="mini" data-cancel>Cancel</button></div>
+    ${trims.length ? `<div class="row">${trims.map((t, k) => `<button type="button" class="mini" data-trim="${k}" title="${esc(t.title)}">${esc(t.label)}</button>`).join("")}<span class="small muted">${esc(trims[0].title)}</span></div>` : ""}
     <div class="small muted">The read is annotated again; the original is kept and the change logged.</div>`;
   document.body.append(box);
   const rect = cell.getBoundingClientRect();
@@ -751,6 +759,7 @@ function openFixer(cell, i, pos, base) {
   });
   box.querySelector("[data-del]").addEventListener("click", async () => { close(); if (await curate("fix_base", i, pos, 1, "")) setStatus(`Base ${pos + 1} (${base}) deleted`); });
   box.querySelector("[data-cancel]").addEventListener("click", close);
+  box.querySelectorAll("[data-trim]").forEach((b) => b.addEventListener("click", () => { close(); const t = trims[+b.dataset.trim]; setEnds?.(t.patch, t.msg); }));
   box.addEventListener("keydown", (e) => e.key === "Escape" && close());
   setTimeout(() => addEventListener("pointerdown", function away(e) { if (!box.contains(e.target)) { close(); removeEventListener("pointerdown", away); } }), 0);
 }
@@ -855,7 +864,7 @@ function stripHTML(parts) {
 /** Blocks of labelled rows of cells, as computed in Rust. */
 const blocksHTML = (blocks) => blocks.map((block) => `<div class="aln-block">${block.map((row) =>
   `<div class="lab"${titleAttr(row.label)}>${esc(row.label)}</div><div class="row ${row.class}">${row.cells.map((c) =>
-    `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}${c.q != null ? " · click to fix" : ""}"` : ""}${c.q != null ? ` data-q="${c.q}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
+    `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}${c.q != null ? " · click to fix" : ""}"` : ""}${c.q != null ? ` data-q="${c.q}"` : ""}${c.e ? ` data-end="${c.e}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
 
 function alignmentCard({ r, alignment: a }) {
   const filled = [a.filled_5 && `${a.filled_5} nt 5′`, a.filled_3 && `${a.filled_3} nt 3′`].filter(Boolean);
@@ -872,8 +881,35 @@ function alignmentCard({ r, alignment: a }) {
       <span>“.” = identical to germline</span>
       ${filled.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${filled.join(", ").replace(/ nt /g, ` ${ab("nt")} `)})</span>` : ""}
     </div>
+    ${endsBar(r)}
     <div class="aln">${blocksHTML(a.blocks)}</div>
   </section>`;
+}
+
+/** Above the alignment: what happens at each end of the read, with the choices to change it,
+ *  and the bases fixed by hand. */
+function endsBar(r) {
+  const comp = r.completed;
+  const fixes = r.curation?.fixes ?? [];
+  if (!comp && !fixes.length) return "";
+  const e = r.ends ?? {};
+  const end = (k) => {
+    const cut = comp[`cut_${k}`] ?? 0;
+    const added = (k === "5" ? comp.added_5prime : comp.added_3prime) - cut;
+    const gene = k === "5" ? (r.v?.call ?? "V") : (r.j?.call ?? "J");
+    const parts = [];
+    if (e[`no_fill_${k}`]) parts.push(`<span>not filled from germline</span><button type="button" class="mini" data-ends='{"no_fill_${k}":false}' title="Add the bases the read lacks from ${esc(gene)}">Fill from germline</button>`);
+    else if (added > 0) parts.push(`<span><span class="filled mono">${added}</span> ${ab("nt")} of ${esc(gene)} filled from germline</span><button type="button" class="mini" data-ends='{"no_fill_${k}":true}' title="Leave the completed sequence ${k === "5" ? "starting" : "ending"} where the read does">Don't fill</button>`);
+    else parts.push(`<span class="muted">read complete</span>`);
+    if (cut > 0) parts.push(`<span><s class="cut mono">${cut}</s> ${ab("nt")} trimmed by you</span><button type="button" class="mini" data-ends='{"cut_${k}":0}'>Undo trim</button>`);
+    return `<div class="end"><span class="k">${k}′</span>${parts.join("")}</div>`;
+  };
+  return `<div class="seq-editor">
+    ${comp ? `${end("5")}${end("3")}` : ""}
+    <div class="end"><span class="k">bases</span>${fixes.length
+      ? `<span>fixed: <span class="mono">${fixes.map((f) => (!f.from ? `${f.pos + 1}ins${f.to}` : !f.to ? `${f.pos + 1}del${f.from}` : `${f.pos + 1}${f.from}>${f.to}`)).join(", ")}</span></span><button type="button" class="mini" data-undo-fix title="Undo the last fixed base">Undo last</button>`
+      : `<span class="muted">Click a base of your sequence to fix it or trim the read there; click a germline-filled base to stop filling that end.</span>`}</div>
+  </div>`;
 }
 
 function numberedCard({ r, numbered: a }) {

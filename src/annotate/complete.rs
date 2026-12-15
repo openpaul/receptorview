@@ -26,6 +26,7 @@ pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, 
         }
         _ => (q_end, 0),
     };
+    let (read_from, read_to) = (read_start, read_end);
     let cut_5 = ends.cut_5.min(read_end.saturating_sub(read_start + 30));
     read_start += cut_5;
     let cut_3 = ends.cut_3.min(read_end.saturating_sub(read_start + 30));
@@ -87,6 +88,10 @@ pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, 
         added_3prime: added_3,
         trimmed_5prime: read_start,
         trimmed_3prime,
+        read_from,
+        read_to,
+        cut_5,
+        cut_3,
         notes,
     })
 }

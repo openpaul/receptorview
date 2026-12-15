@@ -187,7 +187,12 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `records`): status, note, locus and productivity corrections, and fixed bases (the
   fixed sequence, oriented as annotated, plus the list of fixes for undo; the record keeps
   the original read). End choices (`annotate::Ends`: don't fill 5′/3′ from germline, cut
-  more read bases) live in `Overrides` because they change the annotation. Every change
+  more read bases) live in `Overrides` because they change the annotation. Ends and bases
+  are edited in the alignment, not the curation card: a bar above it (`endsBar`) shows
+  each end and the fixed bases; clicking a read base offers fix, delete and "trim 5′ to
+  here" / "trim 3′ from here"; clicking a germline-filled base stops filling that end.
+  Cut read bases are drawn struck through (`Completion.read_from/read_to/cut_5/cut_3`,
+  cell field `e`), with the germline that replaces them under them. Every change
   goes to `Session::log` with the time the page passes as `when`. Any change by hand turns
   a new chain into "edited"; a receptor's status combines its chains' (flagged if any,
   reviewed/excluded only if all). Exports: `curated` (AIRR without excluded chains, with
@@ -230,8 +235,7 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
 3c. ~~Calls already in an AIRR input~~ (decided 2026-12-15): we use our own calls (SHM,
    CDRs and numbering need our alignment) and mark each one where the input's differs.
 4. ~~Curation.~~ Not done: free-text call corrections (names outside the germline set,
-   e.g. a novel allele), fixing residues of protein input (no alignment to click), and
-   showing cut read bases as cut in the alignment (they still show as read).
+   e.g. a novel allele) and fixing residues of protein input (no alignment to click).
 4b. **Per-residue language-model scores** (raised 2026-12-15): a small protein language
    model run locally in the browser (as ImmuneBuilder is), giving a log-likelihood per
    residue; colour the sequence by it and flag mutations the model finds unlikely. Pick
