@@ -33,6 +33,8 @@ jobs:
       # structure models (ImmuneBuilder) and language models (AbLang2, TCRLang); the
       # language-model weights are fetched by the ablang2 package itself, ~330 MB, uncached
       - run: pixi run -e models models
+      # Pages caches files for 10 minutes; a new id on every reference makes browsers fetch the new ones
+      - run: pixi run stamp ${{ github.sha }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

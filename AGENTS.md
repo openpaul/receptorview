@@ -94,6 +94,12 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   exports name the reference.
 - **3D structure:** ImmuneBuilder (antibody, nanobody, TCR) in a worker; 3Dmol viewer with
   region colours, faded germline-filled residues, selection strip, overlays, PDB/PNG export.
+- **Cache busting:** Pages sends `max-age=600` and can't be configured, so CI runs
+  `pixi run stamp <sha>` (`scripts/stamp_assets.py`) before the upload. It appends `?v=<sha>` to
+  the page's own files (css, js imports, workers, the WASM, credits.json). Vendor, models and
+  `refs/` parts are left alone (pinned or checked by hash). New imports of our own files need
+  to match its patterns; it fails the build if one stops matching. Locally `scripts/serve.py`
+  sends `no-cache`.
 - **Assets:** `pixi run vendor` (pinned npm → `web/vendor/`) and `pixi run -e models
   models` (ONNX → `web/models/`); both gitignored and built in CI.
 - **CI:** GitHub Pages workflow (test, build WASM, vendor, models; runs only on `v*` tag pushes, never on branches or PRs, so a release = tag push). Live at https://openpaul.github.io/receptorview/.
