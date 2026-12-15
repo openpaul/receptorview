@@ -78,7 +78,8 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   (or chains); the detail shows both chains side by side, with a partner picker, “keep
   alone”, “back to automatic” and “Confirm pair”. Pairs share a `cell_id` in the AIRR
   export (the receptor's name when the input had none).
-- **App shell:** full-window layout: top bar (germline set, numbering, Export all, About),
+- **App shell:** full-window layout: Mac-style toolbar (Open, Save, Input │ Undo, Redo, Clear session │ Germline popup with set, version and
+  loci │ Numbering │ Export, About),
   a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
   ↑/↓ or j/k to move) and a detail pane that scrolls on its own. The input card is the
   start screen and comes back with the Input button; files drop anywhere. Germline upload
@@ -226,7 +227,8 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   need serde defaults so old files keep loading; a newer version is refused with a
   message. The page autosaves it to IndexedDB (`receptorview` / `projects` / `current`)
   600 ms after a change, restores it on load, and saves/opens `.receptorview.json` files
-  from the Project menu (or by dropping one). The worker returns parsed JSON, so the page
+  from the toolbar (or by dropping one). Undo/redo keeps up to 40 whole-project snapshots in
+  memory (taken at each autosave), so Clear session needs no confirmation. The worker returns parsed JSON, so the page
   stringifies the project before storing it.
 - **Pairing state:** `Session.manual` holds the user's pairs and splits by chain index and
   is cleared with a new input; receptors are recomputed on every call (cheap). The 3D

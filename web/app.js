@@ -173,6 +173,10 @@ function showReference(ref) {
   custom.textContent = info.builtin ? "" : info.name;
   sel.value = info.builtin ? info.id : "custom";
   sel.title = `${info.name}: ${info.sources}`;
+  const date = versions.find((v) => v.id === info.version)?.date;
+  const off = (ref.off ?? []).length;
+  $("#germ-summary").textContent = `${info.builtin ? builtins?.find((b) => b.id === info.id)?.name ?? info.name : info.name}${info.builtin && date ? ` · ${deDate(date)}` : ""}${off ? ` · ${off} off` : ""}`;
+  $("#germ-menu summary").title = `${info.name}: ${info.sources}`;
   $("#refs").innerHTML = Object.entries(counts)
     .map(([locus, c]) => {
       const off = (ref.off ?? []).includes(locus);
@@ -248,6 +252,7 @@ $("#ref-select").addEventListener("change", (e) => {
   const v = e.target.value;
   if (v === "load") {
     $("#ref-msg").textContent = "";
+    $("#germ-menu").removeAttribute("open");
     $("#ref-panel").showModal();
     showReference(reference); // keep showing the set in use until a file is loaded
   } else if (v !== "custom") swapReference("use_builtin", v);
@@ -290,8 +295,11 @@ function layout() {
   workspace.classList.toggle("empty", n === 0);
   $("#drop").classList.toggle("hidden", n > 0 && !showInput);
   $("#show-input").classList.toggle("active", n > 0 && showInput);
-  $("#show-input").classList.toggle("hidden", n === 0);
-  $("#export-menu").classList.toggle("hidden", n === 0);
+  $("#show-input").disabled = n === 0;
+  $("#proj-save").disabled = n === 0;
+  const ex = $("#export-menu");
+  ex.classList.toggle("off", n === 0);
+  if (n === 0) ex.removeAttribute("open");
 }
 $("#show-input").addEventListener("click", () => {
   showInput = !showInput;
@@ -455,6 +463,7 @@ $("#status-filter").addEventListener("change", () => renderList());
 
 function render() {
   layout();
+  showHistory();
   document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   renderList();
   renderDetail();
@@ -1133,7 +1142,10 @@ $("#dl-json").addEventListener("click", () => download("json"));
 $("#dl-curated").addEventListener("click", () => download("curated"));
 $("#dl-log").addEventListener("click", () => download("log"));
 // the Export menu closes after a choice or a click elsewhere
-document.querySelectorAll("details.menu").forEach((m) => m.addEventListener("click", (e) => e.target.closest("button") && m.removeAttribute("open")));
+document.querySelectorAll("details.menu:not(.keep-open)").forEach((m) => m.addEventListener("click", (e) => e.target.closest("button") && m.removeAttribute("open")));
+// one popup at a time, and Esc closes it
+document.querySelectorAll("details.menu").forEach((m) => m.addEventListener("toggle", () => m.open && document.querySelectorAll("details.menu[open]").forEach((o) => o !== m && o.removeAttribute("open"))));
+addEventListener("keydown", (e) => e.key === "Escape" && document.querySelectorAll("details.menu[open]").forEach((m) => { m.removeAttribute("open"); m.querySelector("summary").focus(); }));
 addEventListener("click", (e) => document.querySelectorAll("details.menu[open]").forEach((m) => !m.contains(e.target) && m.removeAttribute("open")));
 
 // ---------- project: kept in this browser, saved and opened as a file ----------
@@ -1157,25 +1169,113 @@ const two = (n) => String(n).padStart(2, "0");
 const stamp = (d = new Date()) => `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
 
 let saveTimer = 0;
-/** Keep the current work in this browser, a moment after the last change. */
+/** Keep the current work in this browser, a moment after the last change, and add it to the undo history. */
 function autosave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const when = stamp();
-    try {
-      if (!rows.length) await idb("delete", "current");
-      else await idb("put", "current", { text: JSON.stringify(await call("project", when)), saved: when });
-      $("#saved").textContent = rows.length ? `Saved in this browser ${when.slice(-5)}` : "";
-      $("#saved").title = "Your sequences and choices are kept in this browser and come back when you open the page again. Use Project → Save project file to keep a copy.";
-    } catch (e) {
-      $("#saved").textContent = "Not saved in this browser";
-      $("#saved").title = `This browser doesn't allow saving here (${e.message}). Use Project → Save project file.`;
-    }
-  }, 600);
+  saveTimer = setTimeout(save, 600);
+}
+/** Run a waiting autosave now (before undo or redo, so the last change is in the history). */
+async function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  await save();
+}
+async function save() {
+  saveTimer = 0;
+  const when = stamp();
+  let text = null;
+  try {
+    text = rows.length ? JSON.stringify(await call("project", "")) : null;
+  } catch {}
+  if (restoring) undoStack.now = text; // the restored state, as the worker writes it back
+  else record(text);
+  try {
+    if (!rows.length) await idb("delete", "current");
+    else await idb("put", "current", { text: JSON.stringify(await call("project", when)), saved: when });
+    $("#saved").textContent = rows.length ? `Saved in this browser ${when.slice(-5)}` : "";
+    $("#saved").title = "Your sequences and choices are kept in this browser and come back when you open the page again. Use Save in the toolbar to keep a copy as a file.";
+  } catch (e) {
+    $("#saved").textContent = "Not saved in this browser";
+    $("#saved").title = `This browser doesn't allow saving here (${e.message}). Use Save in the toolbar.`;
+  }
+}
+
+// ---------- undo / redo: whole-project snapshots, kept in memory for this tab ----------
+const HISTORY_MAX = 40;
+const undoStack = { past: [], now: undefined, future: [] }; // project JSON, or null for an empty session
+let restoring = false;
+/** Add the state after a change; the first state seen is the starting point. */
+function record(text) {
+  if (text === undoStack.now) return;
+  if (undoStack.now !== undefined) {
+    undoStack.past.push(undoStack.now);
+    if (undoStack.past.length > HISTORY_MAX) undoStack.past.shift();
+    undoStack.future = [];
+  }
+  undoStack.now = text;
+  showHistory();
+}
+function showHistory() {
+  $("#undo").disabled = restoring || !undoStack.past.length;
+  $("#redo").disabled = restoring || !undoStack.future.length;
+  $("#clear").disabled = restoring || !rows.length;
+}
+/** Step back (-1) or forward (+1) in the undoStack. */
+async function travel(dir) {
+  if (restoring) return;
+  await flushSave();
+  const [from, to] = dir < 0 ? [undoStack.past, undoStack.future] : [undoStack.future, undoStack.past];
+  if (!from.length) return;
+  const text = from.pop();
+  to.push(undoStack.now);
+  undoStack.now = text;
+  restoring = true;
+  showHistory();
+  const keep = selected;
+  try {
+    if (text === null) clearSession();
+    else await openProject(text, dir < 0 ? "Undone" : "Redone", keep);
+    setStatus(dir < 0 ? `Undone · Redo with ${MOD}+Shift+Z` : "Redone");
+  } catch (e) {
+    setStatus(`Couldn't ${dir < 0 ? "undo" : "redo"}: ${e.message}`);
+  } finally {
+    await flushSave();
+    restoring = false;
+    showHistory();
+  }
+}
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+$("#undo").title = `Undo the last change (${MOD}+Z)`;
+$("#redo").title = `Redo (${MOD}+Shift+Z)`;
+$("#undo").addEventListener("click", () => travel(-1));
+$("#redo").addEventListener("click", () => travel(1));
+addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const dir = k === "z" ? (e.shiftKey ? 1 : -1) : k === "y" && !e.shiftKey ? 1 : 0;
+  // text fields keep their own undo
+  if (!dir || e.target.closest("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  travel(dir);
+});
+
+/** Empty the session: no sequences, no choices (undo brings them back). */
+function clearSession() {
+  ++runToken;
+  call("clear_input");
+  rows = [];
+  receptors = [];
+  input = null;
+  seqEl.value = "";
+  partners.clear();
+  selected = 0;
+  showInput = true;
+  render();
+  autosave();
 }
 
 /** Load a project's input, choices and settings, then annotate it. */
-async function openProject(text, how) {
+async function openProject(text, how, keep = 0) {
   let res = await call("open_project", text);
   if (res.need) {
     await fetchVersion(res);
@@ -1189,33 +1289,21 @@ async function openProject(text, how) {
   input = { text: fasta, info: `${how}: ${res.info}` };
   seqEl.value = fasta;
   partners.clear();
-  selected = 0;
+  selected = keep;
   await run();
 }
 
-$("#proj-new").addEventListener("click", async () => {
-  if (rows.length && !confirm("Start a new project? The current sequences and your choices are removed from this browser. Save a project file first if you want to keep them.")) return;
-  await call("clear_input");
-  rows = [];
-  receptors = [];
-  input = null;
-  seqEl.value = "";
-  showInput = true;
-  render();
-  autosave();
-  setStatus("New project");
+const clearClick = () => {
+  if (!rows.length) return;
+  clearSession();
+  setStatus(`Session cleared · Undo with ${MOD}+Z`);
   seqEl.focus();
-});
-$("#proj-open").addEventListener("change", async (e) => {
-  const f = e.target.files[0];
+};
+$("#clear").addEventListener("click", clearClick);
+$("#tb-open").addEventListener("change", (e) => {
+  const files = [...e.target.files];
   e.target.value = "";
-  $("#project-menu").removeAttribute("open");
-  if (!f) return;
-  try {
-    await openProject(await f.text(), `Opened ${f.name}`);
-  } catch (err) {
-    setStatus(`${f.name}: ${err.message}`);
-  }
+  if (files.length) loadFiles(files);
 });
 $("#proj-save").addEventListener("click", async () => {
   if (!rows.length) return setStatus("Nothing to save yet: paste or open sequences first.");

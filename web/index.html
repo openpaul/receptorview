@@ -9,40 +9,51 @@
 <body>
   <header class="appbar">
     <div class="brand"><span class="logo" aria-hidden="true">⟨VDJ⟩</span><h1>receptorview</h1><span class="version" id="app-version"></span><span class="alpha" title="Alpha: results and file formats can still change, and there will be bugs. Check calls that matter against another tool.">alpha</span></div>
-    <details class="menu" id="project-menu">
-      <summary class="bar-btn">Project</summary>
-      <div class="menu-items left">
-        <button type="button" id="proj-new" title="Start again with an empty input">New</button>
-        <label class="menu-file" title="Open a .receptorview.json file saved earlier">Open project file…<input type="file" id="proj-open" accept=".json,application/json"></label>
-        <button type="button" id="proj-save" title="Download the sequences, your choices and the settings as one file">Save project file</button>
+    <div class="tb-group" role="group" aria-label="File">
+      <label class="tb-btn" title="Open sequences (FASTA, CSV/TSV, Excel, AIRR, .ab1) or a saved project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span><input type="file" id="tb-open" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi,.json"></label>
+      <button type="button" id="proj-save" class="tb-btn" title="Download the sequences, your choices and the settings as one project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span>Save</span></button>
+      <button type="button" id="show-input" class="tb-btn" title="Show or hide the input: paste or open more sequences"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg><span>Input</span></button>
+    </div>
+    <span class="tb-sep" aria-hidden="true"></span>
+    <div class="tb-group" role="group" aria-label="Edit">
+      <button type="button" id="undo" class="tb-btn" disabled><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span>Undo</span></button>
+      <button type="button" id="redo" class="tb-btn" disabled><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg><span>Redo</span></button>
+      <button type="button" id="clear" class="tb-btn danger" title="Remove all sequences and choices and start again (Undo brings them back)" disabled><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Clear session</span></button>
+    </div>
+    <span class="spacer"></span>
+    <details class="menu tb-pop keep-open" id="germ-menu">
+      <summary class="tb-btn" title="Which germline genes sequences are compared with"><span class="tb-value"><span id="germ-summary">Human</span><svg viewBox="0 0 24 24" class="chev" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></span><span>Germline</span></summary>
+      <div class="menu-items pop-panel">
+        <label class="pop-row">Set
+          <select id="ref-select">
+            <optgroup label="Built in" id="ref-builtins">
+              <option value="human">Human</option>
+            </optgroup>
+            <optgroup label="Your own">
+              <option value="custom" hidden></option>
+              <option value="load">Upload your own germline set…</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="pop-row">Version
+          <select id="ref-version" title="Version of the germline set: the state of its OGRDB sets on that date"></select>
+        </label>
+        <div class="pop-row">Loci<nav class="refs" id="refs" aria-label="Loci in this reference"></nav></div>
+        <p class="pop-note muted">Click a locus to switch it off; sequences are then not matched to it.</p>
       </div>
     </details>
-    <button type="button" id="show-input" class="bar-btn hidden" title="Paste or open sequences">Input</button>
-    <span class="spacer"></span>
-    <label class="bar-field">Germline
-      <select id="ref-select" title="Which germline genes sequences are compared with">
-        <optgroup label="Built in" id="ref-builtins">
-          <option value="human">Human</option>
-        </optgroup>
-        <optgroup label="Your own">
-          <option value="custom" hidden></option>
-          <option value="load">Upload your own germline set…</option>
-        </optgroup>
-      </select>
-      <select id="ref-version" title="Version of the germline set: the state of its OGRDB sets on that date"></select>
-    </label>
-    <nav class="refs" id="refs" aria-label="Loci in this reference"></nav>
-    <label class="bar-field" title="Residue numbering scheme. The junction and CDR3 always follow IMGT, as in AIRR.">Numbering
-      <select id="scheme">
+    <label class="tb-btn tb-pop" title="Residue numbering scheme. The junction and CDR3 always follow IMGT, as in AIRR.">
+      <span class="tb-value"><select id="scheme">
         <option value="imgt" title="The standard for V(D)J genes, same positions for antibodies and TCRs">IMGT</option>
         <option value="kabat" title="Classic antibody numbering">Kabat</option>
         <option value="chothia" title="Kabat variant with structurally placed CDR1/CDR2 loops">Chothia</option>
         <option value="martin" title="Enhanced Chothia: refined with structural alignments">Martin</option>
         <option value="aho" title="Honegger &amp; Plückthun: structure-based, fixed length">AHo</option>
-      </select>
+      </select></span><span>Numbering</span>
     </label>
-    <details class="menu hidden" id="export-menu">
-      <summary class="bar-btn">Export all</summary>
+    <span class="spacer"></span>
+    <details class="menu off" id="export-menu">
+      <summary class="tb-btn" title="Download the results"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export</span></summary>
       <div class="menu-items">
         <button type="button" id="dl-curated" title="AIRR table without the excluded chains, with your status, notes and changes (curation_status, curation_note, curation_edits, sequence_original)">Curated AIRR TSV</button>
         <button type="button" id="dl-log" title="Every change you made, with the time: status, notes, corrections, fixed bases, allele and pair choices">Change log (TSV)</button>
@@ -51,7 +62,7 @@
         <button type="button" id="dl-json" title="Download all results as JSON">JSON</button>
       </div>
     </details>
-    <button type="button" id="about" class="bar-btn" title="References, licences and what the numbers mean">About</button>
+    <button type="button" id="about" class="tb-btn" title="References, licences and what the numbers mean"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>About</span></button>
   </header>
 
   <div class="workspace empty" id="workspace">
