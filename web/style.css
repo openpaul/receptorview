@@ -357,6 +357,8 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
 .menu.off { pointer-events: none; }
 .tb-btn.active { background: color-mix(in srgb, var(--card) 85%, var(--accent)); color: var(--accent); }
 .tb-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--ink); }
+.tb-icon.fill { fill: currentColor; stroke: none; }
+a.tb-btn { text-decoration: none; }
 .tb-btn.active .tb-icon { color: var(--accent); }
 .tb-btn.danger, .tb-btn.danger .tb-icon { color: var(--bad); }
 .tb-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--card) 88%, var(--bad)); color: var(--bad); }
