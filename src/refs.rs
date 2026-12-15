@@ -38,6 +38,8 @@ pub struct Refs {
     pub alleles: Vec<Allele>,
     kmers: HashMap<u32, Vec<u32>>,
     pub info: RefInfo,
+    /// alleles translated in their reading frame, made on first use (protein input)
+    aa: OnceLock<Vec<Vec<u8>>>,
 }
 
 /// Which reference set is in use; reported with every annotation and export.
@@ -414,8 +416,27 @@ impl Refs {
         Refs {
             alleles,
             kmers,
+            aa: OnceLock::new(),
             info: RefInfo { id: String::new(), name: String::new(), species: String::new(), sources: String::new(), builtin: false, skipped: Vec::new(), version: String::new(), latest: false, parts: Vec::new() },
         }
+    }
+
+    /// Allele `i` translated in its reading frame: V and J from their anchor codon (Cys104,
+    /// Trp/Phe118), D and C genes from their first base. Partial codons are left out.
+    pub fn translated(&self, i: usize) -> &[u8] {
+        let all = self.aa.get_or_init(|| {
+            self.alleles
+                .iter()
+                .map(|a| {
+                    let frame = match a.segment {
+                        Segment::V | Segment::J => a.anchor.map_or(0, |x| x % 3),
+                        _ => 0,
+                    };
+                    translate(&a.seq, frame).into_bytes()
+                })
+                .collect()
+        });
+        &all[i]
     }
 
     /// V alleles ranked by number of shared k-mers with `q` (only those with hits).

@@ -158,6 +158,13 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
   none). Ours stay the calls; the list marks differences with ≠, and the AIRR export
   carries `input_v_call` … next to ours.
+- **Protein input:** `annotate_protein` aligns the protein (`align::AA`, identity
+  scoring) to every V allele translated in its frame (`Refs::translated`, from the
+  anchor codon), then J of that locus after the V; numbering is restricted to the V's
+  chain. Hit coordinates are residues. `protein_mutations` gives aa changes, SHM counts
+  (aa only) and the germline-reverted protein. No D or C calls; alleles differing only by
+  silent changes come out as ties. A test checks the examples' proteins get the same
+  calls as their nucleotide sequences.
 - **Curation:** `src/curation.rs`. Per record (`Session::curation`, parallel to
   `records`): status, note, locus and productivity corrections, and fixed bases (the
   fixed sequence, oriented as annotated, plus the list of fixes for undo; the record keeps
@@ -211,7 +218,7 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
    model run locally in the browser (as ImmuneBuilder is), giving a log-likelihood per
    residue; colour the sequence by it and flag mutations the model finds unlikely. Pick
    an antibody model (AbLang2-like) and a TCR option; check size and licence first.
-5. **Germline V/J calls from protein** (align to translated germlines).
+5. ~~Germline V/J calls from protein.~~
 6. **Junction analysis:** N1/D/N2, P nucleotides, 3′V/5′D/3′D/5′J trimming.
 7. **AIRR alignment columns + CIGARs, and a Summary tab** (gene usage, CDR3 length, SHM).
 

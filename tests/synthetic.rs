@@ -113,6 +113,41 @@ fn protein_input() {
     assert_eq!(a.input_type, "aa");
     assert_eq!(a.cdr3_aa.as_deref(), Some("AKDRGYSSGWYFDY"));
     assert!(a.properties.unwrap().isoelectric_point > 4.0);
+    // germline calls from the protein: this is IGHV3-23 / IGHJ4 with a few changes
+    let v = a.v.as_ref().unwrap();
+    assert!(v.ties.iter().any(|t| t.starts_with("IGHV3-23")), "{:?}", v.ties);
+    assert!(a.j.as_ref().unwrap().call.starts_with("IGHJ4"), "{:?}", a.j.as_ref().map(|j| &j.call));
+    assert_eq!(a.locus.as_deref(), Some("IGH"));
+    let shm = a.shm.as_ref().unwrap();
+    assert!(shm.v_aa_aligned > 90 && shm.v_aa_mutations < 6, "{shm:?}");
+    let rev = a.germline_translation.as_deref().unwrap();
+    assert!(rev.starts_with("EVQLLESGGGLVQPGGSLRLSCAASGFTFSSYAMS"), "{rev}");
+    // a protein that is not a receptor gets no calls
+    let b = annotate_record("x", "MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQTLGQHDFSAGEGLYTHMKALRPDEDRLSPLHSVYVDQWDWERVMGDGERQFSTLKSTVEAIWAGIKATEAAVSEEFGLAPFLPDQIHFVHSQELLSRYPDLDAKGRERAIAKDLGAVFLVGIGGKLSDGHRHDVRAPDYDDWUAIIV", "imgt");
+    assert!(b.v.is_none());
+}
+
+/// Protein input called like the nucleotide sequence it was translated from.
+#[test]
+fn protein_calls_match_nucleotide_calls() {
+    let js = include_str!("../web/examples.js");
+    for name in ["heavy", "kappa", "trb"] {
+        let line = js.lines().find(|l| l.trim_start().starts_with(&format!("{name}:"))).unwrap();
+        let body = &line[line.find('"').unwrap()..line.rfind('"').unwrap() + 1];
+        let fasta: String = body.split(" + ").map(|p| serde_json::from_str::<String>(p.trim()).unwrap()).collect();
+        let seq: String = fasta.lines().filter(|l| !l.starts_with('>')).collect();
+        let nt = annotate_record(name, &seq, "imgt");
+        let c = nt.completed.as_ref().unwrap();
+        let aa = annotate_record(name, &c.aa, "imgt");
+        assert_eq!(aa.input_type, "aa");
+        assert_eq!(aa.locus, nt.locus, "{name}");
+        let (nv, pv) = (nt.v.as_ref().unwrap(), aa.v.as_ref().unwrap());
+        assert!(pv.ties.contains(&nv.call), "{name}: {} not in {:?}", nv.call, pv.ties);
+        let (nj, pj) = (nt.j.as_ref().unwrap(), aa.j.as_ref().unwrap());
+        assert!(pj.ties.contains(&nj.call), "{name}: {} not in {:?}", nj.call, pj.ties);
+        assert_eq!(aa.cdr3_aa, nt.cdr3_aa, "{name}");
+        assert_eq!(aa.shm.as_ref().unwrap().v_aa_mutations, nt.shm.as_ref().unwrap().v_aa_mutations, "{name}");
+    }
 }
 
 /// Print a one-line summary per record of the FASTA file in $FA (debug helper).

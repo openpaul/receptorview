@@ -9,7 +9,7 @@ use crate::align::{Aln, NT, NT_UNGAPPED};
 use crate::props::{Liability, Properties};
 use crate::refs::{refs, Segment};
 use crate::seq::{clean, revcomp, translate, Kind};
-use assign::{assign_v, offset_hit, pick, score_all, Trim};
+use assign::{assign_aa, assign_v, offset_hit, pick, score_all, Trim};
 use complete::{complete, isotype};
 use numbering::{chain_of, finish_numbering, ALL_CHAINS};
 use immunum::{Chain, Scheme};
@@ -337,21 +337,119 @@ pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrid
         return out;
     }
     match kind {
-        Kind::Protein => annotate_protein(out, seq, scheme),
+        Kind::Protein => annotate_protein(out, seq, scheme, ov),
         Kind::Nucleotide => annotate_nt(out, seq, scheme, ov),
     }
 }
 
-fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme) -> Annotation {
+/// Protein input: V and J from the translated germline genes, then numbering (restricted to
+/// the V gene's chain), amino-acid mutations and the germline-reverted protein. Coordinates
+/// of the hits are residues. D genes, silent differences between alleles and nucleotide
+/// mutations can't be seen in a protein.
+fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides) -> Annotation {
     out.input_type = "aa".into();
     out.aa = String::from_utf8_lossy(&seq).into_owned();
     out.sequence = out.aa.clone();
-    out.notes.push("Protein input: gene assignment and mutation analysis need a nucleotide sequence.".into());
-    finish_numbering(&mut out, &ALL_CHAINS, scheme, None, None, 0);
+    let r = refs();
+    let v = assign_aa(&seq, Segment::V, None, ov.v.as_deref());
+    let locus = v.as_ref().map(|v| r.alleles[v.allele].locus.clone());
+    let j = v.as_ref().and_then(|v| {
+        let from = v.q_end.saturating_sub(5);
+        assign_aa(&seq[from..], Segment::J, locus.as_deref(), ov.j.as_deref()).map(|h| offset_hit(h, from))
+    });
+    let chains: Vec<Chain> = locus.as_deref().and_then(chain_of).into_iter().collect();
+    finish_numbering(&mut out, if chains.is_empty() { &ALL_CHAINS } else { &chains }, scheme, None, None, 0);
+    if out.numbering.is_empty() && !chains.is_empty() {
+        finish_numbering(&mut out, &ALL_CHAINS, scheme, None, None, 0);
+    }
     if out.numbering.is_empty() {
         out.error = Some("Not recognised as an antibody or TCR variable domain: the protein could not be numbered.".into());
+        return out;
     }
+    match &v {
+        Some(v) => {
+            out.notes.push(format!(
+                "Protein input: V and J called against the translated germline genes{}. Alleles that differ only by silent changes can't be told apart, and D genes and nucleotide mutations need a nucleotide sequence.",
+                if v.ties.len() > 1 { format!(" ({} equally good V alleles)", v.ties.len()) } else { String::new() }
+            ));
+            out.locus = locus;
+            protein_mutations(&mut out, &seq, v, j.as_ref());
+        }
+        None => out.notes.push("Protein input: no germline V gene of this set matches; gene calls and mutations need a nucleotide sequence or another germline set.".into()),
+    }
+    out.v = v;
+    out.j = j;
     out
+}
+
+/// Amino-acid differences from the germline V and J, SHM counts, and the protein with V and J
+/// residues reverted to germline.
+fn protein_mutations(out: &mut Annotation, q: &[u8], v: &GeneHit, j: Option<&GeneHit>) {
+    let r = refs();
+    let region_at = |out: &Annotation, k: usize| out.regions.iter().find(|x| k >= x.aa_start && k < x.aa_end).map_or(String::new(), |x| x.name.clone());
+    let pos_at = |out: &Annotation, k: usize| out.numbering.iter().find(|x| x.aa_index == k).map_or(String::new(), |x| x.position.clone());
+    let mut shm = Shm::default();
+    let mut muts = Vec::new();
+    // germline residue per query residue (None: not in V/J or inserted), and deleted residues before a query index
+    let mut germ: Vec<Option<u8>> = vec![None; q.len()];
+    let mut deleted: Vec<Vec<u8>> = vec![Vec::new(); q.len() + 1];
+    for (seg, hit) in [('V', Some(v)), ('J', j)] {
+        let Some(h) = hit else { continue };
+        let t = r.translated(h.allele);
+        let Some(aln) = h.aln.as_ref() else { continue };
+        let mut last = aln.q_start;
+        for p in aln.pairs() {
+            match p {
+                (Some(a), Some(b)) => {
+                    last = a + 1;
+                    if germ[a].is_some() {
+                        continue; // V and J overlap: V wins
+                    }
+                    germ[a] = Some(t[b]);
+                    if seg == 'V' {
+                        shm.v_aa_aligned += 1;
+                    }
+                    if q[a] != t[b] && t[b] != b'*' {
+                        let region = region_at(out, a);
+                        if seg == 'V' {
+                            shm.v_aa_mutations += 1;
+                            if region.starts_with("cdr") { shm.r_cdr += 1 } else { shm.r_fr += 1 }
+                        }
+                        muts.push(AaMutation { aa_index: a, position: pos_at(out, a), region, from: t[b] as char, to: q[a] as char });
+                    }
+                }
+                (Some(a), None) => {
+                    last = a + 1;
+                    if seg == 'V' {
+                        shm.insertions += 1;
+                    }
+                }
+                (None, Some(b)) => {
+                    deleted[last].push(t[b]);
+                    if seg == 'V' {
+                        shm.deletions += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    shm.v_aa_frequency = if shm.v_aa_aligned > 0 { shm.v_aa_mutations as f64 / shm.v_aa_aligned as f64 } else { 0.0 };
+    muts.sort_by_key(|m| m.aa_index);
+    let in_genes = |k: usize| (k >= v.q_start && k < v.q_end) || j.is_some_and(|j| k >= j.q_start && k < j.q_end);
+    let mut reverted = Vec::new();
+    for k in 0..q.len() {
+        reverted.extend_from_slice(&deleted[k]);
+        match germ[k] {
+            Some(g) => reverted.push(g),
+            None if in_genes(k) => {} // inserted relative to germline
+            None => reverted.push(q[k]),
+        }
+    }
+    reverted.extend_from_slice(&deleted[q.len()]);
+    out.germline_translation = Some(String::from_utf8_lossy(&reverted).into_owned());
+    out.aa_mutations = muts;
+    out.shm = Some(shm);
 }
 
 fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides) -> Annotation {

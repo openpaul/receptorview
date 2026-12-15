@@ -758,7 +758,8 @@ function inputLine(inputs, seg) {
   return `<div class="input-call ${c.agree === "same" ? "same" : "differs"}" title="The call in your file. receptorview keeps its own: mutations, CDRs and numbering come from its alignment.">your file: <span class="mono">${esc(c.input)}</span> · ${what}</div>`;
 }
 
-function geneBox(label, h, seg, inputs) {
+function geneBox(label, h, seg, inputs, kind = "nt") {
+  const unit = kind === "aa" ? "aa" : "nt";
   if (!h) return `<div class="gene"><div class="k"${titleAttr(label)}>${label}</div><div class="v muted">not found</div>${inputLine(inputs, seg)}</div>`;
   const ties = h.ties.filter((t) => t !== h.call);
   const func = h.functional === false ? ` ${badge("bad", "ORF/P", "Non-functional in the reference set")}` : "";
@@ -767,14 +768,14 @@ function geneBox(label, h, seg, inputs) {
     `<option value="__keep" selected>use another allele…</option>`,
     h.forced ? `<option value="">↺ back to best hit (${esc(h.alternatives[0]?.call ?? "")})</option>` : "",
     `<optgroup label="best first (by alignment score)">`,
-    ...alts.map((a) => `<option value="${esc(a.call)}">${esc(a.call)} · ${pct(a.identity)} over ${a.length} nt</option>`),
+    ...alts.map((a) => `<option value="${esc(a.call)}">${esc(a.call)} · ${pct(a.identity)} over ${a.length} ${unit}</option>`),
     `</optgroup>`,
   ];
   return `<div class="gene ${h.forced ? "forced" : ""}">
     <div class="k"><span${titleAttr(label)}>${label}${h.forced ? ` ${badge("neutral", "chosen", "Chosen by you, not the best hit")}` : ""}</span>
       ${alts.length || h.forced ? `<select class="gene-pick" data-seg="${seg}" title="Re-annotate against another allele">${opts.join("")}</select>` : ""}</div>
     <div class="v">${esc(h.call)}${func}</div>
-    <div class="sub" title="Share of aligned bases identical to the germline allele · length of the aligned part of your sequence">${pct(h.identity)} identity · ${h.q_end - h.q_start} ${ab("nt")}</div>
+    <div class="sub" title="Share of aligned bases identical to the germline allele · length of the aligned part of your sequence">${pct(h.identity)} identity · ${h.q_end - h.q_start} ${ab(unit)}</div>
     ${ties.length ? `<div class="ties" title="${esc(ties.join(", "))}">equally good: ${esc(ties.slice(0, 3).join(", "))}${ties.length > 3 ? ` +${ties.length - 3}` : ""}</div>` : ""}${inputLine(inputs, seg)}</div>`;
 }
 
@@ -802,11 +803,11 @@ function summaryCard({ r, hint, strip }) {
       <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} ${ab("nt")}`} · ${ab(r.scheme.toUpperCase())} numbering${r.reference ? ` · ${esc(r.reference)}` : ""}</span>
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}${hint ? ` ${esc(hint)}` : ""}</li></ul>` : ""}
-    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v", r.input_calls)}${heavy ? geneBox("D gene", r.d, "d", r.input_calls) : ""}${geneBox("J gene", r.j, "j", r.input_calls)}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
+    ${r.v ? `<div class="genes">${geneBox("V gene", r.v, "v", r.input_calls, r.input_type)}${heavy && r.input_type === "nt" ? geneBox("D gene", r.d, "d", r.input_calls) : ""}${geneBox("J gene", r.j, "j", r.input_calls, r.input_type)}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
     ${r.error ? "" : `<div class="cdr3-box">
       <div class="stat" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)"><span class="k">Junction (aa)</span><span class="big">${junction}</span></div>
       ${r.cdr3_aa ? stat("CDR3 length", `${r.cdr3_aa.length} aa`, "IMGT CDR3: the junction without the conserved Cys104 and Trp/Phe118") : ""}
-      ${s ? stat("V mutations (nt)", `${s.v_mutations} / ${s.v_aligned} · ${pct(s.v_frequency)}`, "Somatic hypermutation: nucleotides that differ from the germline V gene, out of the V nucleotides aligned") + stat("V mutations (aa)", `${s.v_aa_mutations} / ${s.v_aa_aligned} · ${pct(s.v_aa_frequency)}`, "Amino acids that differ from the germline V gene, out of the V codons aligned") : ""}
+      ${s ? (r.input_type === "nt" ? stat("V mutations (nt)", `${s.v_mutations} / ${s.v_aligned} · ${pct(s.v_frequency)}`, "Somatic hypermutation: nucleotides that differ from the germline V gene, out of the V nucleotides aligned") : "") + stat("V mutations (aa)", `${s.v_aa_mutations} / ${s.v_aa_aligned} · ${pct(s.v_aa_frequency)}`, "Amino acids that differ from the germline V gene, out of the V codons aligned") : ""}
     </div>`}
     ${stripHTML(strip)}
     ${r.notes.length && !r.error ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
@@ -855,8 +856,15 @@ function numberedCard({ r, numbered: a }) {
 }
 
 function mutationsCard({ r, aa_changes, vernier_changed, mutations }) {
-  if (r.input_type === "aa") return "";
   const s = r.shm;
+  if (r.input_type === "aa") {
+    if (!s) return "";
+    return `<section class="card"><h3>Mutations from germline ${chainTag(r)} <span class="muted">(protein: amino acids only)</span></h3>
+      <div class="props">${stat("aa changes in CDRs / FRs (V)", `${s.r_cdr} / ${s.r_fr}`, "Amino acids that differ from the germline V gene, in its CDRs and framework regions")}${stat("Indels (V)", `${s.insertions} ${ab("insertion", "ins")} · ${s.deletions} ${ab("deletion", "del")}`, "Residues inserted into or deleted from the V gene, relative to germline")}${stat("aa changes (V+J)", aa_changes.length, "Amino acids that differ from germline in the V and J genes (listed below; CDR changes highlighted)")}</div>
+      ${aa_changes.length ? `<p class="mono" style="word-break:break-word">${aa_changes.map((m) => `<span class="${m.cdr ? "sev-medium" : ""}" title="${m.region}: ${esc(gloss(m.region))}">${esc(m.label)}</span>`).join(" ")}</p>` : `<p class="empty">No amino-acid changes relative to the assigned germline.</p>`}
+      ${r.vernier.length ? `<p class="muted" style="font-size:13px">Vernier residues: ${r.vernier.length}, changed from germline: ${vernier_changed.length ? `<span class="mono sev-medium">${esc(vernier_changed.join(" "))}</span>` : "none"}</p>` : ""}
+      <p class="muted small">Silent changes and nucleotide mutations need the nucleotide sequence.</p></section>`;
+  }
   const rs = s ? `<div class="props">
       ${stat("R / S in CDRs", `${s.r_cdr} / ${s.s_cdr}`, "Replacement (changes the amino acid) / silent (does not) nucleotide mutations in the V gene's CDRs. Many R mutations in CDRs can point to antigen selection.")}${stat("R / S in FRs", `${s.r_fr} / ${s.s_fr}`, "Replacement / silent nucleotide mutations in the V gene's framework regions")}
       ${stat("Indels (V)", `${s.insertions} ${ab("insertion", "ins")} · ${s.deletions} ${ab("deletion", "del")}`, "Nucleotides inserted into or deleted from the V gene, relative to germline")}${stat("aa changes (V+J)", aa_changes.length, "Amino acids that differ from germline in the V and J genes (listed below; CDR changes highlighted)")}

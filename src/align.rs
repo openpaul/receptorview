@@ -19,6 +19,8 @@ pub struct Scoring {
 }
 
 pub const NT: Scoring = Scoring { matched: 5, mismatch: -4, gap_open: 25, gap_extend: 3 };
+/// Protein against translated germline genes (identity scoring)
+pub const AA: Scoring = Scoring { matched: 5, mismatch: -3, gap_open: 15, gap_extend: 2 };
 /// Ungapped, for short D genes
 pub const NT_UNGAPPED: Scoring = Scoring { matched: 5, mismatch: -4, gap_open: 1000, gap_extend: 1000 };
 

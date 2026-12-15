@@ -1,7 +1,7 @@
 //! Gene assignment: align the query against candidate alleles and pick the best (or chosen) one.
 
 use super::{Alternative, GeneHit};
-use crate::align::{local, Aln, NT};
+use crate::align::{local, Aln, AA, NT};
 use crate::refs::{refs, Allele, Segment};
 
 const V_CANDIDATES: usize = 40;
@@ -46,37 +46,62 @@ const MAX_ALTERNATIVES: usize = 30;
 
 /// The best hit, or the allele named in `forced` when given (and aligned).
 pub(super) fn pick(q: &[u8], hits: &[Scored], forced: Option<&str>) -> Option<GeneHit> {
+    pick_with(q, hits, forced, |_, a| &a.seq)
+}
+
+/// `pick`, with the germline sequence each hit was aligned against (`target`).
+fn pick_with(q: &[u8], hits: &[Scored], forced: Option<&str>, target: impl Fn(usize, &'static Allele) -> &'static [u8]) -> Option<GeneHit> {
     let chosen = match forced {
         Some(f) => hits.iter().find(|h| h.2.name == f)?,
         None => hits.first()?,
     };
     let (aln, idx, allele) = chosen.clone();
     let ties = hits.iter().filter(|h| h.0.score == aln.score).map(|h| h.2.name.clone()).collect();
-    let identity = |a: &Aln, al: &Allele| {
-        let (m, n) = a.matches(q, &al.seq);
+    let identity = |a: &Aln, t: &[u8]| {
+        let (m, n) = a.matches(q, t);
         if n > 0 { m as f64 / n as f64 } else { 0.0 }
     };
     let alternatives = hits
         .iter()
         .take(MAX_ALTERNATIVES)
-        .map(|h| Alternative { call: h.2.name.clone(), score: h.0.score, identity: identity(&h.0, h.2), length: h.0.matches(q, &h.2.seq).1 })
+        .map(|h| Alternative { call: h.2.name.clone(), score: h.0.score, identity: identity(&h.0, target(h.1, h.2)), length: h.0.matches(q, target(h.1, h.2)).1 })
         .collect();
     Some(GeneHit {
         call: allele.name.clone(),
         ties,
         score: aln.score,
-        identity: identity(&aln, allele),
+        identity: identity(&aln, target(idx, allele)),
         q_start: aln.q_start,
         q_end: aln.q_end,
         g_start: aln.t_start,
         g_end: aln.t_end,
-        germline_length: allele.seq.len(),
+        germline_length: target(idx, allele).len(),
         functional: allele.functional,
         forced: forced.is_some(),
         alternatives,
         aln: Some(aln),
         allele: idx,
     })
+}
+
+/// Protein: V needs about 25 matching residues net, J about 8.
+const MIN_V_AA_SCORE: i32 = 120;
+const MIN_J_AA_SCORE: i32 = 35;
+
+/// Protein input: the best V or J allele by aligning `q` to the translated germline genes
+/// (of `locus`, if given). Coordinates are in residues.
+pub(super) fn assign_aa(q: &[u8], seg: Segment, locus: Option<&str>, forced: Option<&str>) -> Option<GeneHit> {
+    let r = refs();
+    let mut hits: Vec<Scored> = r
+        .alleles
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.segment == seg && locus.is_none_or(|l| a.locus == l) && (seg != Segment::J || a.anchor.is_some()))
+        .map(|(i, a)| (local(q, r.translated(i), &AA), i, a))
+        .collect();
+    hits.sort_by(|a, b| b.0.score.cmp(&a.0.score).then(a.1.cmp(&b.1)));
+    let min = if seg == Segment::V { MIN_V_AA_SCORE } else { MIN_J_AA_SCORE };
+    pick_with(q, &hits, forced, |i, _| r.translated(i)).filter(|h| forced.is_some() || h.score >= min)
 }
 
 /// Shift a hit's coordinates by `offset` (it was aligned against a sub-slice of the query).

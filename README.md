@@ -66,7 +66,7 @@ sequences never leave the page.
   `TRBJ2-7*01`, `IGHG1`, `TRAC`; IMGT-style headers and gaps are fine) or a receptorview
   TSV, for another species, a personal genotype or a newer OGRDB release. The set in use is
   named in every result and export.
-- **Protein input:** numbering, regions and developability only (no gene calls).
+- **Protein input:** V and J calls by aligning to the translated germline genes, numbering, regions, amino-acid mutations from germline, the germline-reverted protein and developability. No D gene, and alleles that differ only by silent changes come out as equally good.
 - **Short reads:** any ~100 bp window of a V(D)J is annotated. The read is completed from
   the assigned germlines, that sequence is numbered, and results are mapped back onto the
   read; residues taken from germline are counted and shown faded.

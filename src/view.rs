@@ -69,7 +69,8 @@ pub fn row(r: &Annotation) -> Row {
         cdr3_aa: r.cdr3_aa.clone(),
         productive: r.productive,
         error: r.error.clone(),
-        v_shm: r.shm.as_ref().map(|s| s.v_frequency),
+        // protein input: amino-acid changes
+        v_shm: r.shm.as_ref().map(|s| if r.input_type == "aa" { s.v_aa_frequency } else { s.v_frequency }),
         completed: r.completed.as_ref().map(|c| {
             let mut parts = Vec::new();
             if c.added_5prime > 0 {
@@ -286,6 +287,8 @@ fn sequences(r: &Annotation) -> Vec<SeqItem> {
     }
     if let (Some(g), Some(ga)) = (&r.germline_nt, &r.germline_translation) {
         items.push(item("Germline-reverted", g, ga, "V/D/J replaced by germline; N/P nucleotides kept from the read"));
+    } else if let (false, Some(ga)) = (nt, &r.germline_translation) {
+        items.push(item("Germline-reverted", "", ga, "V and J residues replaced by the germline's; the rest kept"));
     }
     for g in &r.regions {
         items.push(item(region_label(&g.name), if nt { &g.nt } else { "" }, &g.aa, if g.partial { "only partly in the read" } else { "" }));
