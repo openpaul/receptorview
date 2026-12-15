@@ -5,6 +5,7 @@ use crate::annotate::{annotate_record_with, Annotation, Overrides};
 use crate::input::{self, Parsed, Record};
 use crate::structure::{self, Partner};
 use crate::pairing::{self, Manual, Receptor};
+use crate::curation::{self, Change, Curation, Status};
 use crate::{export, view};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,7 +17,14 @@ pub struct Session {
     pub scheme: String,
     /// the user's pairing choices
     pub manual: Manual,
+    /// per record, like `records`
+    pub curation: Vec<Curation>,
+    pub log: Vec<Change>,
+    /// the time to log changes with (TT.MM.JJJJ HH:MM), set by the page before a change
+    pub now: String,
 }
+
+const LOCI: [&str; 7] = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"];
 
 thread_local! {
     static SESSION: RefCell<Session> = RefCell::new(Session { scheme: "imgt".into(), ..Default::default() });
@@ -32,12 +40,15 @@ impl Session {
         self.records = parsed.records.into_iter().map(|r| (r, Overrides::default())).collect();
         self.results.clear();
         self.manual = Manual::default();
+        self.curation = vec![Curation::default(); self.records.len()];
+        self.log.clear();
         parsed.info
     }
 
     /// Add records from an opened file.
     pub fn add_input(&mut self, parsed: Parsed) -> String {
         self.records.extend(parsed.records.into_iter().map(|r| (r, Overrides::default())));
+        self.curation.resize(self.records.len(), Curation::default());
         self.results.clear();
         self.manual = Manual::default();
         parsed.info
@@ -49,10 +60,156 @@ impl Session {
 
     fn annotate_one(&self, i: usize) -> Annotation {
         let (rec, ov) = &self.records[i];
-        let mut a = annotate_record_with(&rec.id, &rec.sequence, &self.scheme, ov);
+        let cur = self.curation.get(i).cloned().unwrap_or_default();
+        let mut a = annotate_record_with(&rec.id, cur.sequence.as_deref().unwrap_or(&rec.sequence), &self.scheme, ov);
         a.meta = rec.meta.clone();
         a.input_calls = crate::annotate::input_calls(&a);
+        if cur.sequence.is_some() {
+            a.original_sequence = Some(rec.sequence.clone());
+        }
+        if let Some(l) = &cur.locus {
+            a.locus = Some(l.clone());
+        }
+        if let Some(p) = cur.productive {
+            a.productive = Some(p);
+        }
+        a.edits = cur.edits(ov);
+        a.ends = ov.ends.clone();
+        a.curation = cur;
         a
+    }
+
+    fn reannotate(&mut self, i: usize) -> view::Row {
+        self.results[i] = self.annotate_one(i);
+        view::row(&self.results[i])
+    }
+
+    fn cur(&mut self, i: usize) -> &mut Curation {
+        if self.curation.len() < self.records.len() {
+            self.curation.resize(self.records.len(), Curation::default());
+        }
+        &mut self.curation[i]
+    }
+
+    fn log(&mut self, i: usize, change: impl Into<String>, before: impl Into<String>, after: impl Into<String>) {
+        let id = self.records.get(i).map(|r| crate::export::first_word(&r.0.id).to_string()).unwrap_or_default();
+        self.log.push(Change { when: self.now.clone(), sequence_id: id, change: change.into(), before: before.into(), after: after.into() });
+    }
+
+    /// A change by hand makes a new chain "edited".
+    fn touched(&mut self, i: usize) {
+        let c = self.cur(i);
+        if c.status == Status::New {
+            c.status = Status::Edited;
+        }
+    }
+
+    /// Set the status of chains (a receptor's). Returns their rows.
+    pub fn set_status(&mut self, chains: &[usize], status: &str) -> Result<Vec<view::Row>, String> {
+        let st = Status::parse(status).ok_or_else(|| format!("unknown status {status}"))?;
+        let mut rows = Vec::new();
+        for &i in chains {
+            if i >= self.results.len() {
+                return Err(format!("no sequence {i}"));
+            }
+            let before = self.cur(i).status;
+            if before != st {
+                self.cur(i).status = st;
+                self.log(i, "status", before.as_str(), st.as_str());
+            }
+            rows.push(self.reannotate(i));
+        }
+        Ok(rows)
+    }
+
+    pub fn set_note(&mut self, i: usize, note: &str) -> Result<view::Row, String> {
+        if i >= self.results.len() {
+            return Err(format!("no sequence {i}"));
+        }
+        let note = note.trim().to_string();
+        let before = std::mem::replace(&mut self.cur(i).note, note.clone());
+        if before != note {
+            self.log(i, "note", before, note);
+        }
+        Ok(self.reannotate(i))
+    }
+
+    /// Correct `field` (locus, productive) of chain `i`; an empty value takes the correction back.
+    pub fn correct(&mut self, i: usize, field: &str, value: &str) -> Result<view::Row, String> {
+        if i >= self.results.len() {
+            return Err(format!("no sequence {i}"));
+        }
+        let shown = |a: &Annotation, f: &str| match f {
+            "locus" => a.locus.clone().unwrap_or_default(),
+            _ => a.productive.map_or(String::new(), |p| if p { "T" } else { "F" }.into()),
+        };
+        let before = shown(&self.results[i], field);
+        match field {
+            "locus" => {
+                let v = value.trim().to_ascii_uppercase();
+                if !v.is_empty() && !LOCI.contains(&v.as_str()) {
+                    return Err(format!("unknown locus {value}"));
+                }
+                self.cur(i).locus = (!v.is_empty()).then_some(v);
+            }
+            "productive" => {
+                self.cur(i).productive = match value {
+                    "" => None,
+                    "T" | "true" => Some(true),
+                    "F" | "false" => Some(false),
+                    _ => return Err(format!("productive is T or F, not {value}")),
+                };
+            }
+            _ => return Err(format!("can't correct {field}")),
+        }
+        self.touched(i);
+        let row = self.reannotate(i);
+        let after = shown(&self.results[i], field);
+        self.log(i, if value.is_empty() { format!("{field} back to receptorview's") } else { field.to_string() }, before, after);
+        Ok(row)
+    }
+
+    /// Replace `len` letters at `pos` of chain `i`'s sequence with `to`, and annotate again.
+    pub fn fix_base(&mut self, i: usize, pos: usize, len: usize, to: &str) -> Result<view::Row, String> {
+        let a = self.results.get(i).ok_or_else(|| format!("no sequence {i}"))?;
+        let (current, protein) = (a.sequence.clone(), a.input_type == "aa");
+        let fix = self.cur(i).fix(&current, pos, len, to, protein)?;
+        self.touched(i);
+        let what = match (fix.from.is_empty(), fix.to.is_empty()) {
+            (true, _) => format!("insertion at {}", pos + 1),
+            (_, true) => format!("deletion at {}", pos + 1),
+            _ => format!("base {}", pos + 1),
+        };
+        self.log(i, what, fix.from, fix.to);
+        Ok(self.reannotate(i))
+    }
+
+    pub fn undo_fix(&mut self, i: usize) -> Result<view::Row, String> {
+        if i >= self.results.len() {
+            return Err(format!("no sequence {i}"));
+        }
+        let f = self.cur(i).undo_fix().ok_or("no fixed bases to undo")?;
+        self.log(i, format!("undo fix at {}", f.pos + 1), f.to, f.from);
+        Ok(self.reannotate(i))
+    }
+
+    /// The ends of the completed sequence (see `annotate::Ends`).
+    pub fn set_ends(&mut self, i: usize, ends: crate::annotate::Ends) -> Result<view::Row, String> {
+        let ov = &mut self.records.get_mut(i).ok_or_else(|| format!("no sequence {i}"))?.1;
+        if ov.ends == ends {
+            return Ok(view::row(&self.results[i]));
+        }
+        let before = serde_json::to_string(&ov.ends).unwrap_or_default();
+        ov.ends = ends;
+        let after = serde_json::to_string(&ov.ends).unwrap_or_default();
+        self.touched(i);
+        self.log(i, "ends", before, after);
+        Ok(self.reannotate(i))
+    }
+
+    /// Chains for the curated export: all but the excluded ones.
+    pub fn curated(&self) -> Vec<usize> {
+        (0..self.results.len()).filter(|&i| self.results[i].curation.status != Status::Excluded).collect()
     }
 
     /// Annotate records `start..end` (the page goes in chunks to show progress); returns their rows.
@@ -77,10 +234,26 @@ impl Session {
             "c" => &mut ov.c,
             _ => return None,
         };
-        *slot = (!call.is_empty()).then(|| call.to_string());
-        let a = self.annotate_one(i);
-        *self.results.get_mut(i)? = a;
-        Some(view::row(&self.results[i]))
+        let before = std::mem::replace(slot, (!call.is_empty()).then(|| call.to_string()));
+        self.results.get(i)?;
+        let shown = |s: &Session| match seg {
+            "v" => s.results[i].v.as_ref(),
+            "d" => s.results[i].d.as_ref(),
+            "j" => s.results[i].j.as_ref(),
+            _ => s.results[i].c.as_ref(),
+        }
+        .map(|h| h.call.clone())
+        .unwrap_or_default();
+        let was = shown(self);
+        if before.as_deref() != (!call.is_empty()).then_some(call) {
+            self.touched(i);
+        }
+        let row = self.reannotate(i);
+        let now = shown(self);
+        if was != now {
+            self.log(i, format!("{seg}_call"), was, now);
+        }
+        Some(row)
     }
 
     /// Chains grouped into receptors (see `pairing`).
@@ -100,6 +273,13 @@ impl Session {
             j if j >= 0 && (j as usize) < n && pairing::compatible(&self.results[i], &self.results[j as usize]) => self.manual.pair(i, j as usize),
             _ => return None,
         }
+        let id = |k: usize| crate::export::first_word(&self.results[k].id).to_string();
+        let after = match j {
+            -1 => "kept alone".to_string(),
+            -2 => "automatic".to_string(),
+            j => id(j as usize),
+        };
+        self.log(i, "partner", String::new(), after);
         Some(())
     }
 
@@ -153,6 +333,17 @@ impl Session {
         };
         Some(match kind {
             "airr" => (format!("{stem}_airr.tsv"), export::airr_tsv(rs, &cells)),
+            // excluded chains left out
+            "curated" => {
+                let keep: Vec<usize> = match one {
+                    Some(_) => vec![0].into_iter().filter(|_| rs[0].curation.status != Status::Excluded).collect(),
+                    None => self.curated(),
+                };
+                let kept: Vec<Annotation> = keep.iter().map(|&k| rs[k].clone()).collect();
+                let kept_cells: Vec<Option<String>> = keep.iter().map(|&k| cells[k].clone()).collect();
+                (format!("{stem}_curated_airr.tsv"), export::airr_tsv(&kept, &kept_cells))
+            }
+            "log" => (format!("{stem}_changes.tsv"), curation::log_tsv(&self.log)),
             "completed" => (format!("{stem}_completed.fasta"), export::completed_fasta(rs)),
             "json" => (format!("{stem}.json"), if one.is_some() { serde_json::to_string_pretty(&rs[0]).ok()? } else { serde_json::to_string_pretty(rs).ok()? }),
             _ => return None,

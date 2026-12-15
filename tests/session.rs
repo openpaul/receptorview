@@ -229,3 +229,69 @@ fn input_calls_are_kept_and_compared() {
     assert_eq!(lines[3][col("input_v_call")], "TRBV7-2*01,TRBV7-3*01");
     assert_ne!(lines[3][col("v_call")], "TRBV7-2*01,TRBV7-3*01");
 }
+
+#[test]
+fn curation_changes_are_logged_and_exported() {
+    let mut s = annotated(&examples());
+    s.now = "15.12.2026 10:00".into();
+    // status for a receptor's chains, a note, corrections
+    s.set_status(&[0, 1], "reviewed").unwrap();
+    s.set_note(1, "check FR1 by Sanger").unwrap();
+    assert!(s.correct(2, "locus", "IGQ").is_err());
+    s.correct(2, "productive", "F").unwrap();
+    assert_eq!(s.results[2].productive, Some(false));
+    assert_eq!(s.results[2].curation.status.as_str(), "edited");
+    // a fixed base: re-annotated, the original read kept
+    let orig = s.results[0].sequence.clone();
+    let pos = s.results[0].v.as_ref().unwrap().q_start + 30;
+    let base = &orig[pos..pos + 1];
+    let to = if base == "A" { "G" } else { "A" };
+    let before = s.results[0].v.as_ref().unwrap().identity;
+    s.fix_base(0, pos, 1, to).unwrap();
+    assert!(s.results[0].v.as_ref().unwrap().identity < before);
+    assert_eq!(s.results[0].original_sequence.as_deref(), Some(s.records[0].0.sequence.as_str()));
+    assert_eq!(s.results[0].edits, format!("{}{base}>{to}", pos + 1));
+    assert_eq!(s.results[0].curation.status.as_str(), "reviewed"); // stays as set
+    s.undo_fix(0).unwrap();
+    assert_eq!(s.results[0].sequence, orig);
+    // ends: don't fill the 5' end from germline
+    let added = s.results[0].completed.as_ref().unwrap().added_5prime;
+    assert!(added > 0);
+    s.set_ends(0, receptorview::annotate::Ends { no_fill_5: true, ..Default::default() }).unwrap();
+    let c = s.results[0].completed.as_ref().unwrap();
+    assert_eq!(c.added_5prime, 0);
+    assert_eq!(c.nt.len() % 3, 0);
+    assert!(!c.numbering.is_empty(), "the shorter completed sequence is still numbered");
+    // cut 6 more read bases at the 5' end: filled from germline instead
+    s.set_ends(0, receptorview::annotate::Ends { cut_5: 6, ..Default::default() }).unwrap();
+    assert_eq!(s.results[0].completed.as_ref().unwrap().added_5prime, added + 6);
+
+    // receptor status from its chains
+    let r = s.receptors().into_iter().find(|r| r.heavy == Some(0)).unwrap();
+    assert_eq!(r.status, "reviewed");
+    s.set_status(&[2], "excluded").unwrap();
+
+    // the change log, and the curated export without the excluded chain
+    let changes: Vec<String> = s.log.iter().map(|c| c.change.clone()).collect();
+    let fixed = format!("base {}", pos + 1);
+    let undone = format!("undo fix at {}", pos + 1);
+    assert_eq!(changes, ["status", "status", "note", "productive", &fixed, &undone, "ends", "ends", "status"]);
+    let (_, out) = s.export("curated", None).unwrap();
+    let lines: Vec<Vec<&str>> = out.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(lines.len(), 3);
+    let col = |n: &str| lines[0].iter().position(|h| *h == n).unwrap();
+    assert_eq!(lines[2][col("curation_note")], "check FR1 by Sanger");
+    assert_eq!(lines[1][col("curation_edits")], "5' cut 6 nt");
+    let (_, log) = s.export("log", None).unwrap();
+    assert!(log.starts_with("when\tsequence_id\tchange\tbefore\tafter\n15.12.2026 10:00\t"));
+
+    // and it all survives a project file
+    let text = serde_json::to_string(&s.to_project("")).unwrap();
+    let mut t = Session::default();
+    t.load_project(serde_json::from_str(&text).unwrap());
+    t.annotate_range(0, 3, "imgt");
+    assert_eq!(t.log, s.log);
+    assert_eq!(t.results[1].curation.note, "check FR1 by Sanger");
+    assert_eq!(t.results[2].productive, Some(false));
+    assert_eq!(t.results[0].completed.as_ref().unwrap().added_5prime, added + 6);
+}

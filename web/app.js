@@ -340,10 +340,25 @@ const STATUS = {
   unpaired: (is, x) => !isPair(x),
   check: (is, x) => !x.confident,
   differs: (is) => is.some((i) => ["v", "d", "j"].some((s) => rows[i][s]?.input)),
+  ...Object.fromEntries(["new", "flagged", "edited", "reviewed", "excluded"].map((st) => [`st-${st}`, (is, x) => itemStatus(is, x) === st])),
+};
+/** A list item's curation status: the chain's in the Chains view, else the receptor's. */
+const itemStatus = (is, x) => (view === "chains" ? rows[is[0]].status : x.status);
+const STATUS_MARK = {
+  new: ["○", "muted", "To review"],
+  edited: ["✎", "edited", "Edited by you, not yet marked reviewed"],
+  flagged: ["⚑", "flagged", "Flagged: needs a closer look"],
+  reviewed: ["✓", "good", "Reviewed"],
+  excluded: ["⊘", "muted", "Excluded: left out of the curated AIRR file"],
+};
+const statusMark = (st, note = "") => {
+  const [sign, cls, title] = STATUS_MARK[st] ?? STATUS_MARK.new;
+  return `<span class="mark st ${cls}" title="${esc(title + (note ? `\nNote: ${note}` : ""))}">${sign}${note ? `<sup>¶</sup>` : ""}</span>`;
 };
 
 /** List columns. `wide`: only in the expanded list. `when`: only if the data has it. `sort`: value to sort by. */
 const CHAIN_COLUMNS = [
+  { key: "Status", short: "St.", title: "Curation status (keys: r reviewed, f flag, x exclude, u back to review)", sort: (i) => rows[i].status, cell: (i) => `<td>${statusMark(rows[i].status, rows[i].note)}</td>` },
   { key: "#", title: "Row number in the input", wide: true, sort: (i) => i, cell: (i) => `<td class="num">${i + 1}</td>` },
   { key: "ID", sort: (i) => rows[i].id.toLowerCase(), cell: (i) => `<td class="id" title="${esc(rows[i].id)}">${esc(rows[i].id)}</td>` },
   { key: "Cell", wide: true, when: () => rows.some((r) => r.cell_id), sort: (i) => rows[i].cell_id ?? "", cell: (i) => `<td class="mono">${esc(rows[i].cell_id)}</td>` },
@@ -364,6 +379,8 @@ const CHAIN_COLUMNS = [
 const hv = (x, f) => (x.heavy == null ? undefined : f(rows[x.heavy]));
 const lv = (x, f) => (x.light == null ? undefined : f(rows[x.light]));
 const RECEPTOR_COLUMNS = [
+  { key: "Status", short: "St.", title: "Curation status (keys: r reviewed, f flag, x exclude, u back to review)", sort: (k) => receptors[k].status,
+    cell: (k) => `<td>${statusMark(receptors[k].status, chainsOf(receptors[k]).map((i) => rows[i].note).filter(Boolean).join(" · "))}</td>` },
   { key: "Receptor", title: "Cell id, shared name, or the chain's own name", sort: (k) => receptors[k].name.toLowerCase(),
     cell: (k) => `<td class="id" title="${esc(receptors[k].name)}">${esc(receptors[k].name)}${receptors[k].flags.length ? ` <span class="mark bad" title="${esc(receptors[k].flags.join("\n"))}">!</span>` : ""}</td>` },
   { key: "H locus", title: "Locus of the heavy, β or δ chain", wide: true, sort: (k) => hv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${esc(hv(receptors[k], (r) => r.locus) ?? "–")}</td>` },
@@ -441,6 +458,13 @@ function select(i, { scroll = true } = {}) {
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && wide()) return setWide(false);
   if (e.altKey || e.ctrlKey || e.metaKey || !rows.length || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  const st = { r: "reviewed", f: "flagged", x: "excluded", u: "new" }[e.key];
+  if (st && rows[selected]) {
+    e.preventDefault();
+    const x = receptorOf(selected);
+    setStatus_(view === "chains" || !x ? [selected] : chainsOf(x), st, st === "reviewed" || st === "excluded");
+    return;
+  }
   const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!step || !order.length) return;
   e.preventDefault();
@@ -512,6 +536,7 @@ async function renderDetail() {
   const st = ds.findIndex((d) => d.structure);
   const parts = [
     ["Overview", receptorHead(x, cands) + side(summaryCard)],
+    ["Curation", side(curationCard)],
     [ok.some((d) => d.r.input_type === "aa") && !ok.some((d) => d.alignment) ? "Numbering" : "Alignment", stack((d) => d.r.error ? "" : d.alignment ? alignmentCard(d) : d.numbered ? numberedCard(d) : "")],
     ["Mutations", side(mutationsCard)],
     ["Developability", side(developabilityCard)],
@@ -557,6 +582,10 @@ function receptorHead(x, cands) {
       <span class="muted">${esc(x.reason)}</span>
     </div>
     <div class="controls">
+      <span class="status-btns" role="group" aria-label="Curation status of this receptor">
+        ${Object.entries({ reviewed: "Reviewed", flagged: "Flag", excluded: "Exclude", new: "To review" }).map(([st, label]) =>
+          `<button type="button" class="mini st-${st}${x.status === st ? " on" : ""}" data-status="${st}" title="${esc(STATUS_MARK[st][2])} · key ${{ reviewed: "r", flagged: "f", excluded: "x", new: "u" }[st]}">${STATUS_MARK[st][0]} ${label}</button>`).join("")}
+      </span>
       ${picker}
       ${!x.confident && isPair(x) ? `<button type="button" class="mini" data-confirm="${anchor}:${other}" title="Keep these two together: the pair counts as chosen by you">Confirm pair</button>` : ""}
       ${x.extra.length ? `<span class="muted">Also in this cell: ${x.extra.map((i) => `<a href="#" data-goto="${i}">${name(i)} (${esc(rows[i].locus ?? "?")})</a>`).join(", ")}</span>` : ""}
@@ -566,7 +595,7 @@ function receptorHead(x, cands) {
 
 async function setPartner(i, j) {
   try {
-    receptors = await call("set_partner", i, j);
+    receptors = await call("set_partner", i, j, stamp());
   } catch (e) {
     setStatus(e.message);
     return;
@@ -586,14 +615,125 @@ function bindReceptorHead(el, x, anchor) {
     setPartner(a, b);
   });
   el.querySelectorAll("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); select(+a.dataset.goto); }));
+  el.querySelectorAll("[data-status]").forEach((b) => b.addEventListener("click", () => setStatus_(chainsOf(x), b.dataset.status, false)));
+}
+
+// ---------- curation ----------
+/** Apply a curation call that returns one row (or several) for chain(s), then redraw and save. */
+async function curate(fn, ...args) {
+  try {
+    const out = await call(fn, ...args, stamp());
+    const list = Array.isArray(out) ? out : [out];
+    const is = fn === "set_status" ? JSON.parse(args[0]) : [args[0]];
+    list.forEach((row, k) => (rows[is[k]] = row));
+  } catch (e) {
+    setStatus(e.message);
+    return false;
+  }
+  await refreshReceptors();
+  render();
+  autosave();
+  return true;
+}
+
+/** Status for chains; `next`: then move to the next item in the list. */
+async function setStatus_(chains, st, next) {
+  if (!(await curate("set_status", JSON.stringify(chains), st))) return;
+  setStatus(`${plural(chains.length, "chain")} ${st === "new" ? "back to review" : st}`);
+  if (next) {
+    const list = order.map(chainOfItem);
+    const cur = view === "chains" ? selected : chainOfItem(receptors.indexOf(receptorOf(selected)));
+    const at = list.indexOf(cur);
+    if (at >= 0 && at < list.length - 1) select(list[at + 1]);
+  }
+}
+
+/** The chain's status, note, corrections, ends and fixed bases. */
+function curationCard({ r }) {
+  const st = r.curation?.status ?? "new";
+  const c = r.curation ?? {};
+  const loci = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"];
+  const comp = r.completed;
+  const e = r.ends ?? {};
+  const end = (k, label, added, missingWhat) => comp ? `<div class="end">
+      <span class="k">${label}</span>
+      <span>${added ? `${added} ${ab("nt")} of ${esc(missingWhat)} filled from germline` : `nothing filled`}</span>
+      <label title="Fill bases the read lacks from the germline gene, so the sequence starts at FR1 codon 1 / ends with the full J"><input type="checkbox" data-end="no_fill_${k}"${e[`no_fill_${k}`] ? "" : " checked"}> fill from germline</label>
+      <label title="Leave out this many more bases of the read at this end (for example poor sequence quality); they are filled from germline when filling is on">cut <input type="number" min="0" max="60" step="1" data-end="cut_${k}" value="${e[`cut_${k}`] ?? 0}"> ${ab("nt")} more</label>
+    </div>` : "";
+  const fixes = c.fixes ?? [];
+  return `<section class="card curation">
+    <div class="section-head"><h2>Curation ${chainTag(r)}</h2>
+      <label class="bar-field">Status <select data-cur="status">${Object.entries(STATUS_MARK).map(([k, [sign, , t]]) => `<option value="${k}"${k === st ? " selected" : ""}>${sign} ${k === "new" ? "to review" : k}</option>`).join("")}</select></label></div>
+    <textarea data-cur="note" rows="2" placeholder="Note: what you checked, what looks odd…">${esc(c.note ?? "")}</textarea>
+    <div class="cur-grid">
+      <label>Locus <select data-cur="locus"><option value="">${c.locus ? "↺ as annotated" : `as annotated (${esc(r.locus ?? "none")})`}</option>${loci.map((l) => `<option value="${l}"${c.locus === l ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>Productive <select data-cur="productive"><option value="">${c.productive != null ? "↺ as annotated" : `as annotated (${r.productive == null ? "n/a" : r.productive ? "yes" : "no"})`}</option><option value="T"${c.productive === true ? " selected" : ""}>yes</option><option value="F"${c.productive === false ? " selected" : ""}>no</option></select></label>
+    </div>
+    ${comp ? `<div class="ends"><div class="muted small">Ends of the completed sequence</div>
+      ${end("5", "5′", comp.added_5prime, r.v?.call ?? "V")}${end("3", "3′", comp.added_3prime, r.j?.call ?? "J")}</div>` : ""}
+    <div class="fixes">${fixes.length ? `Fixed: <span class="mono">${fixes.map((f) => (!f.from ? `${f.pos + 1}ins${f.to}` : !f.to ? `${f.pos + 1}del${f.from}` : `${f.pos + 1}${f.from}>${f.to}`)).join(", ")}</span>
+      <button type="button" class="mini" data-undo-fix title="Undo the last fixed base">Undo last</button>` : `<span class="muted small">${r.alignment || r.input_type === "nt" ? "Click a base of your sequence in the alignment to fix it." : ""}</span>`}</div>
+    ${r.edits ? `<div class="muted small" title="As written to the curated AIRR file (curation_edits)">Changed by you: ${esc(r.edits)}</div>` : ""}
+  </section>`;
+}
+
+function bindCuration(el, d, i) {
+  // click a base of the read in the alignment to fix it
+  el.querySelectorAll(".aln [data-q]").forEach((cell) => cell.addEventListener("click", () => openFixer(cell, i, +cell.dataset.q, d.r.sequence[+cell.dataset.q])));
+  const card = el.querySelector(".curation");
+  if (!card) return;
+  card.querySelector('[data-cur="status"]').addEventListener("change", (e) => setStatus_([i], e.target.value, false));
+  const note = card.querySelector('[data-cur="note"]');
+  note.addEventListener("change", () => curate("set_note", i, note.value));
+  ["locus", "productive"].forEach((f) => card.querySelector(`[data-cur="${f}"]`).addEventListener("change", (e) => curate("correct", i, f, e.target.value)));
+  card.querySelectorAll("[data-end]").forEach((inp) => inp.addEventListener("change", () => {
+    const ends = {};
+    card.querySelectorAll("[data-end]").forEach((x) => {
+      if (x.type === "checkbox") ends[x.dataset.end] = !x.checked;
+      else ends[x.dataset.end] = Math.max(0, Math.min(60, +x.value || 0));
+    });
+    curate("set_ends", i, JSON.stringify(ends));
+  }));
+  card.querySelector("[data-undo-fix]")?.addEventListener("click", () => curate("undo_fix", i));
+}
+
+/** A small form at a base: type the right base(s), or delete it. */
+function openFixer(cell, i, pos, base) {
+  document.querySelector(".fixer")?.remove();
+  const box = document.createElement("form");
+  box.className = "fixer card";
+  box.innerHTML = `<div class="small">Base ${pos + 1} of the read: <b class="mono">${esc(base)}</b></div>
+    <div class="row"><input class="mono" maxlength="12" value="${esc(base)}" aria-label="Correct base(s)" title="One base replaces it; several replace it with those (insertion); A, C, G, T or N">
+    <button type="submit" class="mini primary">Fix</button><button type="button" class="mini" data-del title="Delete this base">Delete</button><button type="button" class="mini" data-cancel>Cancel</button></div>
+    <div class="small muted">The read is annotated again; the original is kept and the change logged.</div>`;
+  document.body.append(box);
+  const rect = cell.getBoundingClientRect();
+  box.style.left = `${Math.min(innerWidth - box.offsetWidth - 8, Math.max(8, rect.left - 20))}px`;
+  box.style.top = `${rect.bottom + 6 + box.offsetHeight > innerHeight ? rect.top - box.offsetHeight - 6 : rect.bottom + 6}px`;
+  const input = box.querySelector("input");
+  input.select();
+  const close = () => box.remove();
+  box.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const to = input.value.trim();
+    if (!to || to.toUpperCase() === base.toUpperCase()) return close();
+    close();
+    if (await curate("fix_base", i, pos, 1, to)) setStatus(`Base ${pos + 1}: ${base} → ${to.toUpperCase()}`);
+  });
+  box.querySelector("[data-del]").addEventListener("click", async () => { close(); if (await curate("fix_base", i, pos, 1, "")) setStatus(`Base ${pos + 1} (${base}) deleted`); });
+  box.querySelector("[data-cancel]").addEventListener("click", close);
+  box.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  setTimeout(() => addEventListener("pointerdown", function away(e) { if (!box.contains(e.target)) { close(); removeEventListener("pointerdown", away); } }), 0);
 }
 
 /** Events inside one chain's part of the detail. */
 function bindChain(el, d, i) {
+  bindCuration(el, d, i);
   el.querySelectorAll("select.gene-pick").forEach((sel) => sel.addEventListener("change", async () => {
     if (sel.value === "__keep") return;
     sel.disabled = true;
-    rows[i] = await call("choose_allele", i, sel.dataset.seg, sel.value);
+    rows[i] = await call("choose_allele", i, sel.dataset.seg, sel.value, stamp());
     await refreshReceptors();
     render();
     autosave();
@@ -687,7 +827,7 @@ function stripHTML(parts) {
 /** Blocks of labelled rows of cells, as computed in Rust. */
 const blocksHTML = (blocks) => blocks.map((block) => `<div class="aln-block">${block.map((row) =>
   `<div class="lab"${titleAttr(row.label)}>${esc(row.label)}</div><div class="row ${row.class}">${row.cells.map((c) =>
-    `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
+    `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}${c.q != null ? " · click to fix" : ""}"` : ""}${c.q != null ? ` data-q="${c.q}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
 
 function alignmentCard({ r, alignment: a }) {
   const filled = [a.filled_5 && `${a.filled_5} nt 5′`, a.filled_3 && `${a.filled_3} nt 3′`].filter(Boolean);
@@ -797,6 +937,8 @@ async function download(kind, one = -1) {
 $("#dl-airr").addEventListener("click", () => download("airr"));
 $("#dl-completed").addEventListener("click", () => download("completed"));
 $("#dl-json").addEventListener("click", () => download("json"));
+$("#dl-curated").addEventListener("click", () => download("curated"));
+$("#dl-log").addEventListener("click", () => download("log"));
 // the Export menu closes after a choice or a click elsewhere
 document.querySelectorAll("details.menu").forEach((m) => m.addEventListener("click", (e) => e.target.closest("button") && m.removeAttribute("open")));
 addEventListener("click", (e) => document.querySelectorAll("details.menu[open]").forEach((m) => !m.contains(e.target) && m.removeAttribute("open")));

@@ -7,6 +7,7 @@
 //! older files keep loading.
 
 use crate::annotate::Overrides;
+use crate::curation::{Change, Curation};
 use crate::input::Record;
 use crate::pairing::Manual;
 use crate::refs;
@@ -39,6 +40,8 @@ pub struct ProjectRecord {
     pub meta: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Overrides::is_empty")]
     pub alleles: Overrides,
+    #[serde(default, skip_serializing_if = "Curation::is_empty")]
+    pub curation: Curation,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -57,6 +60,9 @@ pub struct Project {
     /// chains the user keeps alone
     #[serde(default)]
     pub single: Vec<usize>,
+    /// the change log
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<Change>,
 }
 
 /// The text of an uploaded germline set, kept for saving: `(name, text)`.
@@ -87,16 +93,26 @@ impl Session {
             records: self
                 .records
                 .iter()
-                .map(|(r, ov)| ProjectRecord { id: r.id.clone(), sequence: r.sequence.clone(), meta: r.meta.clone(), alleles: ov.clone() })
+                .enumerate()
+                .map(|(k, (r, ov))| ProjectRecord {
+                    id: r.id.clone(),
+                    sequence: r.sequence.clone(),
+                    meta: r.meta.clone(),
+                    alleles: ov.clone(),
+                    curation: self.curation.get(k).cloned().unwrap_or_default(),
+                })
                 .collect(),
             pairs: self.manual.pairs.clone(),
             single: self.manual.single.iter().copied().collect(),
+            log: self.log.clone(),
         }
     }
 
     /// Replace the session with a project's input and choices (annotate afterwards).
     pub fn load_project(&mut self, p: Project) {
+        self.curation = p.records.iter().map(|r| r.curation.clone()).collect();
         self.records = p.records.into_iter().map(|r| (Record { id: r.id, sequence: r.sequence, meta: r.meta }, r.alleles)).collect();
+        self.log = p.log;
         self.results.clear();
         self.scheme = p.scheme;
         self.manual = Manual { pairs: p.pairs, single: p.single.into_iter().collect() };

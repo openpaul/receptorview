@@ -93,6 +93,8 @@ pub struct Receptor {
     pub flags: Vec<String>,
     /// cell_id for the AIRR export: the input's, or the receptor's name for pairs without one
     pub cell_id: Option<String>,
+    /// curation status, from its chains' (see `curation::Status::combine`)
+    pub status: &'static str,
 }
 
 impl Receptor {
@@ -163,7 +165,7 @@ pub fn receptors(rs: &[Annotation], manual: &Manual) -> Vec<Receptor> {
         let (h, l) = heavy_first(a, b);
         taken[a] = true;
         taken[b] = true;
-        out.push(Receptor { name, heavy: Some(h), light: Some(l), extra: vec![], how, reason, confident, flags: vec![], cell_id: None });
+        out.push(Receptor { name, heavy: Some(h), light: Some(l), extra: vec![], how, reason, confident, flags: vec![], cell_id: None, status: "" });
     };
 
     // 1. the user's choices
@@ -220,6 +222,7 @@ pub fn receptors(rs: &[Annotation], manual: &Manual) -> Vec<Receptor> {
             confident: true,
             flags,
             cell_id: Some(cell.to_string()),
+            status: "",
         });
     }
 
@@ -293,6 +296,7 @@ pub fn receptors(rs: &[Annotation], manual: &Manual) -> Vec<Receptor> {
                 confident: true,
                 flags: vec![],
                 cell_id: rs[i].meta.get("cell_id").cloned(),
+                status: "",
             });
         }
     }
@@ -302,6 +306,10 @@ pub fn receptors(rs: &[Annotation], manual: &Manual) -> Vec<Receptor> {
         if r.cell_id.is_none() && r.heavy.is_some() && r.light.is_some() {
             r.cell_id = Some(r.name.replace(char::is_whitespace, "").replace('+', "_"));
         }
+    }
+    for r in &mut out {
+        let all: Vec<_> = r.chains().into_iter().map(|k| rs[k].curation.status).collect();
+        r.status = crate::curation::Status::combine(&all).as_str();
     }
     out.sort_by_key(|r| r.first());
     out

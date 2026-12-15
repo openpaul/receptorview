@@ -445,3 +445,25 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .differs { color: var(--warn); font-weight: 600; cursor: help; }
 .input-call { font-size: 12px; margin-top: 0.2rem; color: var(--muted); }
 .input-call.differs { color: var(--warn); font-weight: normal; }
+/* curation */
+.mark.st { font-size: 13px; }
+.mark.st sup { font-size: 9px; color: var(--muted); margin-left: 1px; }
+.mark.edited, .st-edited.on { color: var(--accent); }
+.mark.flagged, .st-flagged.on { color: var(--warn); }
+.status-btns { display: inline-flex; gap: 0.25rem; margin-right: 0.75rem; }
+.status-btns .on { border-color: currentColor; font-weight: 600; }
+.st-reviewed.on { color: var(--good); }
+.st-excluded.on { color: var(--muted); }
+.curation textarea { min-height: 0; height: auto; width: 100%; box-sizing: border-box; font: 13px var(--sans); padding: 0.4rem 0.5rem; border: 1px solid var(--line); border-radius: 7px; resize: vertical; margin: 0.25rem 0 0.5rem; }
+.cur-grid { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 13px; }
+.ends { margin-top: 0.6rem; font-size: 13px; display: grid; gap: 0.3rem; }
+.end { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; }
+.end .k { font-weight: 600; min-width: 1.6rem; }
+.end input[type=number] { width: 3.5rem; }
+.fixes { margin-top: 0.6rem; font-size: 13px; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.small { font-size: 12px; }
+.aln [data-q] { cursor: pointer; }
+.aln [data-q]:hover { outline: 1px solid var(--accent); outline-offset: -1px; }
+.fixer { position: fixed; z-index: 50; padding: 0.6rem 0.7rem; display: grid; gap: 0.4rem; width: max-content; max-width: 22rem; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.fixer .row { display: flex; gap: 0.3rem; align-items: center; }
+.fixer input { width: 6rem; font-size: 14px; text-transform: uppercase; }

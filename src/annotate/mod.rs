@@ -216,6 +216,17 @@ pub struct Annotation {
     /// The input's own V/D/J calls compared with ours (AIRR input)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub input_calls: Vec<InputCall>,
+    /// The user's curation of this chain, and its changes in one line
+    #[serde(skip_serializing_if = "crate::curation::Curation::is_empty")]
+    pub curation: crate::curation::Curation,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub edits: String,
+    /// the user's choices for the ends of the completed sequence
+    #[serde(skip_serializing_if = "Ends::is_auto")]
+    pub ends: Ends,
+    /// the read as it was input, when bases were fixed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_sequence: Option<String>,
     pub input_type: String,
     pub sequence: String,
     pub rev_comp: bool,
@@ -275,6 +286,35 @@ pub struct Overrides {
     pub j: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub c: Option<String>,
+    /// how the ends of the completed sequence are made (curation)
+    #[serde(default, skip_serializing_if = "Ends::is_auto")]
+    pub ends: Ends,
+}
+
+/// The user's choices for the ends of the completed sequence. By default the read is cut to
+/// the V start and J end and missing germline bases are filled in.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, Serialize)]
+pub struct Ends {
+    /// don't fill missing 5′ V / 3′ J bases from germline
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_fill_5: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_fill_3: bool,
+    /// further read bases to leave out at the 5′ / 3′ end (e.g. poor quality)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cut_5: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cut_3: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl Ends {
+    pub fn is_auto(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 impl Overrides {
@@ -459,7 +499,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     let chains: Vec<Chain> = chain_of(&locus).into_iter().collect();
     let chains = if chains.is_empty() { ALL_CHAINS.to_vec() } else { chains };
     // complete the V(D)J from germline first and number that, so fragments get full numbering
-    let mut completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]));
+    let mut completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]), &ov.ends);
     let off_nt = frame as i64 - completed.as_ref().map_or(0, |c| c.trimmed_5prime as i64) + completed.as_ref().map_or(0, |c| c.added_5prime as i64);
     if off_nt % 3 == 0 && completed.is_some() {
         finish_numbering(&mut out, &chains, scheme, Some(frame), completed.as_mut(), off_nt / 3);

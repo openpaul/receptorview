@@ -1,39 +1,66 @@
 //! Germline completion of the V(D)J, the germline-reverted sequence and isotype labels.
 
-use super::{Column, Completion, GeneHit};
+use super::{Column, Completion, Ends, GeneHit};
 use crate::refs::{refs, Allele};
 use crate::seq::translate;
 
 /// The V(D)J region with missing 5' V and 3' J bases restored from germline (e.g. 10x truncation),
-/// from codon 1 of FR1 to the end of the J gene, trimmed to whole codons.
-pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<&Allele>) -> Option<Completion> {
+/// from codon 1 of FR1 to the end of J, trimmed to whole codons. `ends`: the user's choices
+/// (cut more read bases, don't fill from germline); without fill the 5' end starts at the
+/// next whole codon.
+pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<&Allele>, ends: &Ends) -> Option<Completion> {
     let mut nt = Vec::new();
     let mut notes = Vec::new();
     // 5': germline bases before the V alignment. Query bases just upstream of the alignment
     // occupy those positions (local alignment drops mismatched end bases), so keep them and
     // only take germline for what the read really lacks.
     let k5 = v.g_start.min(v.q_start);
-    let added_5 = v.g_start - k5;
-    let read_start = v.q_start - k5;
+    let q_end = j.map_or(q.len(), |j| j.q_end);
+    // the read part, before the user's cuts: read_start..read_end, at germline V position g5
+    let g5 = v.g_start - k5;
+    let mut read_start = v.q_start - k5;
+    let (mut read_end, mut missing_3) = match (j, ja) {
+        (Some(j), Some(ja)) => {
+            let k3 = (ja.seq.len() - j.g_end).min(q.len() - j.q_end);
+            (j.q_end + k3, ja.seq.len() - j.g_end - k3)
+        }
+        _ => (q_end, 0),
+    };
+    let cut_5 = ends.cut_5.min(read_end.saturating_sub(read_start + 30));
+    read_start += cut_5;
+    let cut_3 = ends.cut_3.min(read_end.saturating_sub(read_start + 30));
+    read_end -= cut_3;
+    if ja.is_some() {
+        missing_3 += cut_3;
+    }
+    let missing_5 = g5 + cut_5;
+    let added_5 = if ends.no_fill_5 {
+        read_start += (3 - missing_5 % 3) % 3; // start at a whole codon
+        0
+    } else {
+        missing_5
+    };
+    let added_3 = if ends.no_fill_3 { 0 } else { missing_3 };
     nt.extend_from_slice(&va.seq[..added_5]);
     if added_5 > 0 {
         notes.push(format!("added {} nt of {} at the 5' end", added_5, va.name));
     }
-    let q_end = j.map_or(q.len(), |j| j.q_end);
-    let mut read_end = q_end;
-    let mut added_3 = 0;
-    if let (Some(j), Some(ja)) = (j, ja) {
-        let k3 = (ja.seq.len() - j.g_end).min(q.len() - j.q_end);
-        read_end = j.q_end + k3;
-        added_3 = ja.seq.len() - j.g_end - k3;
-        nt.extend_from_slice(&q[read_start..read_end]);
+    nt.extend_from_slice(&q[read_start..read_end]);
+    if let Some(ja) = ja.filter(|_| added_3 > 0) {
         nt.extend_from_slice(&ja.seq[ja.seq.len() - added_3..]);
-        if added_3 > 0 {
-            notes.push(format!("added {} nt of {} at the 3' end", added_3, ja.name));
-        }
-    } else {
-        nt.extend_from_slice(&q[read_start..read_end]);
+        notes.push(format!("added {} nt of {} at the 3' end", added_3, ja.name));
+    }
+    if j.is_none() {
         notes.push("no J gene: 3' end left as is".into());
+    }
+    if ends.no_fill_5 && missing_5 > 0 {
+        notes.push(format!("5' end not filled from germline (you chose so): {missing_5} nt of V missing"));
+    }
+    if ends.no_fill_3 && missing_3 > 0 {
+        notes.push(format!("3' end not filled from germline (you chose so): {missing_3} nt of J missing"));
+    }
+    if cut_5 + cut_3 > 0 {
+        notes.push(format!("you cut {cut_5} nt at the 5' end and {cut_3} nt at the 3' end of the read"));
     }
     let trimmed_3 = nt.len() % 3;
     nt.truncate(nt.len() - trimmed_3);

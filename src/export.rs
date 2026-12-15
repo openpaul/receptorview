@@ -4,7 +4,7 @@ use crate::annotate::{Annotation, GeneHit};
 use crate::seq::revcomp;
 use std::collections::HashMap;
 
-const AIRR_COLUMNS: [&str; 77] = [
+const AIRR_COLUMNS: [&str; 81] = [
     "sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call", "c_call", "cell_id", "clone_id",
     "sequence_alignment", "germline_alignment", "junction", "junction_aa", "junction_length", "v_cigar", "d_cigar", "j_cigar",
     "stop_codon", "vj_in_frame", "v_score", "v_identity", "d_score", "d_identity", "j_score", "j_identity",
@@ -15,6 +15,7 @@ const AIRR_COLUMNS: [&str; 77] = [
     "fwr1", "fwr1_aa", "cdr1", "cdr1_aa", "fwr2", "fwr2_aa", "cdr2", "cdr2_aa", "fwr3", "fwr3_aa", "cdr3", "cdr3_aa", "fwr4", "fwr4_aa",
     "sequence_aa", "germline_reverted", "germline_reverted_aa", "completed_sequence", "completed_sequence_aa", "completion_note",
     "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme", "germline_reference", "input_v_call", "input_d_call", "input_j_call",
+    "curation_status", "curation_note", "curation_edits", "sequence_original",
 ];
 
 /// The first word of a sequence name: AIRR ids and FASTA headers stop at whitespace.
@@ -51,6 +52,10 @@ pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>]) -> String {
         for k in ["input_v_call", "input_d_call", "input_j_call"] {
             set(k, r.meta.get(k).cloned());
         }
+        set("curation_status", Some(r.curation.status.as_str().into()));
+        set("curation_note", Some(r.curation.note.replace(['\t', '\n', '\r'], " ")).filter(|n| !n.is_empty()));
+        set("curation_edits", Some(r.edits.clone()).filter(|e| !e.is_empty()));
+        set("sequence_original", r.original_sequence.clone());
         set("sequence", Some(if nt && r.rev_comp { String::from_utf8(revcomp(r.sequence.as_bytes())).unwrap() } else { r.sequence.clone() }));
         set("rev_comp", Some(tf(Some(r.rev_comp))));
         set("productive", Some(tf(r.productive)));

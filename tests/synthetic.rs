@@ -172,7 +172,7 @@ fn germline_override_and_alternatives() {
     assert!(!v.forced);
     assert!(v.alternatives.len() > 5);
     let other = v.alternatives.iter().find(|x| !x.call.starts_with("IGHV3-23")).unwrap().call.clone();
-    let ov = receptorview::annotate::Overrides { v: Some(other.clone()), d: None, j: Some("IGHJ6*02".into()), c: None };
+    let ov = receptorview::annotate::Overrides { v: Some(other.clone()), d: None, j: Some("IGHJ6*02".into()), c: None, ..Default::default() };
     let b = receptorview::annotate::annotate_record_with("o", s, "imgt", &ov);
     assert_eq!(b.v.as_ref().unwrap().call, other);
     assert!(b.v.as_ref().unwrap().forced);

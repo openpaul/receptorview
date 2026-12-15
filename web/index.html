@@ -44,6 +44,8 @@
     <details class="menu hidden" id="export-menu">
       <summary class="bar-btn">Export all</summary>
       <div class="menu-items">
+        <button type="button" id="dl-curated" title="AIRR table without the excluded chains, with your status, notes and changes (curation_status, curation_note, curation_edits, sequence_original)">Curated AIRR TSV</button>
+        <button type="button" id="dl-log" title="Every change you made, with the time: status, notes, corrections, fixed bases, allele and pair choices">Change log (TSV)</button>
         <button type="button" id="dl-airr" title="Download as an AIRR rearrangement table (tab-separated), for other immune-repertoire tools">AIRR TSV</button>
         <button type="button" id="dl-completed" title="Download sequences from FR1 codon 1 to the end of J, with missing ends filled from germline">Completed FASTA</button>
         <button type="button" id="dl-json" title="Download all results as JSON">JSON</button>
@@ -65,6 +67,13 @@
           <option value="unpaired">Without a partner</option>
           <option value="check">Pairs to check</option>
           <option value="differs">Calls differ from your file</option>
+          <optgroup label="Curation">
+            <option value="st-new">To review</option>
+            <option value="st-flagged">Flagged</option>
+            <option value="st-edited">Edited</option>
+            <option value="st-reviewed">Reviewed</option>
+            <option value="st-excluded">Excluded</option>
+          </optgroup>
         </select>
       </div>
       <div class="list-tools">

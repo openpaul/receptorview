@@ -158,6 +158,16 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
   none). Ours stay the calls; the list marks differences with ≠, and the AIRR export
   carries `input_v_call` … next to ours.
+- **Curation:** `src/curation.rs`. Per record (`Session::curation`, parallel to
+  `records`): status, note, locus and productivity corrections, and fixed bases (the
+  fixed sequence, oriented as annotated, plus the list of fixes for undo; the record keeps
+  the original read). End choices (`annotate::Ends`: don't fill 5′/3′ from germline, cut
+  more read bases) live in `Overrides` because they change the annotation. Every change
+  goes to `Session::log` with the time the page passes as `when`. Any change by hand turns
+  a new chain into "edited"; a receptor's status combines its chains' (flagged if any,
+  reviewed/excluded only if all). Exports: `curated` (AIRR without excluded chains, with
+  curation_status/note/edits and sequence_original) and `log` (TSV). Keys in the page:
+  r reviewed (and next), f flag, x exclude (and next), u back to review.
 - **Projects:** `src/project.rs` writes the input records, chosen alleles, manual pairs,
   numbering scheme and germline set (an uploaded set as its full text) as
   `receptorview-project` JSON, version 1; annotations are recomputed on open. New fields
@@ -194,10 +204,13 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
    dropdown, latest by default.
 3c. ~~Calls already in an AIRR input~~ (decided 2026-12-15): we use our own calls (SHM,
    CDRs and numbering need our alignment) and mark each one where the input's differs.
-4. **Curation:** status (new / flagged / edited / reviewed / excluded) and notes per
-   receptor; corrections to calls, locus and productivity; base fixes in the alignment
-   with re-annotation (original read kept); curated AIRR export with status, edits and
-   notes columns, and a change log.
+4. ~~Curation.~~ Not done: free-text call corrections (names outside the germline set,
+   e.g. a novel allele), fixing residues of protein input (no alignment to click), and
+   showing cut read bases as cut in the alignment (they still show as read).
+4b. **Per-residue language-model scores** (raised 2026-12-15): a small protein language
+   model run locally in the browser (as ImmuneBuilder is), giving a log-likelihood per
+   residue; colour the sequence by it and flag mutations the model finds unlikely. Pick
+   an antibody model (AbLang2-like) and a TCR option; check size and licence first.
 5. **Germline V/J calls from protein** (align to translated germlines).
 6. **Junction analysis:** N1/D/N2, P nucleotides, 3′V/5′D/3′D/5′J trimming.
 7. **AIRR alignment columns + CIGARs, and a Summary tab** (gene usage, CDR3 length, SHM).

@@ -42,6 +42,12 @@ pub struct Row {
     pub v_shm: Option<f64>,
     /// "+1 nt 5′" (germline added), "full", or null without a completed sequence
     pub completed: Option<String>,
+    /// curation: status, the note, and what was changed by hand
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub edits: String,
 }
 
 fn call(r: &Annotation, seg: &str, h: &Option<GeneHit>) -> Option<Call> {
@@ -74,6 +80,9 @@ pub fn row(r: &Annotation) -> Row {
             }
             if parts.is_empty() { "full".into() } else { parts.join(", ") }
         }),
+        status: r.curation.status.as_str(),
+        note: r.curation.note.clone(),
+        edits: r.edits.clone(),
     }
 }
 
@@ -82,6 +91,9 @@ pub fn row(r: &Annotation) -> Row {
 /// One character cell of the alignment or numbering view.
 #[derive(Debug, Default, Serialize)]
 pub struct Cell {
+    /// read position (into the annotated sequence) of a query base, for fixing it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub q: Option<usize>,
     /// text
     #[serde(skip_serializing_if = "String::is_empty")]
     pub t: String,
@@ -97,11 +109,11 @@ pub struct Cell {
 }
 
 fn cell(t: impl Into<String>, c: impl Into<String>) -> Cell {
-    Cell { t: t.into(), c: c.into(), ..Default::default() }
+    Cell { q: None, t: t.into(), c: c.into(), ..Default::default() }
 }
 
 fn label(t: impl Into<String>, c: impl Into<String>) -> Cell {
-    Cell { t: t.into(), c: c.into(), s: true, ..Default::default() }
+    Cell { q: None, t: t.into(), c: c.into(), s: true, ..Default::default() }
 }
 
 #[derive(Debug, Serialize)]
@@ -532,7 +544,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 // region
                 let first = m.region.is_some() && m.region != prev_region;
                 reg.push(match &m.region {
-                    Some(x) => Cell { t: if first { region_label(x).into() } else { String::new() }, c: format!("r-{x}"), s: first, ..Default::default() },
+                    Some(x) => Cell { q: None, t: if first { region_label(x).into() } else { String::new() }, c: format!("r-{x}"), s: first, ..Default::default() },
                     None => Cell::default(),
                 });
                 prev_region = m.region.clone();
@@ -610,7 +622,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 } else {
                     "deletion".into()
                 };
-                qnt.push(Cell { t: m.q.to_string(), c: q_cls, h: title, s: false });
+                qnt.push(Cell { q: (m.i >= 0 && !m.filled).then_some(m.i as usize), t: m.q.to_string(), c: q_cls, h: title, s: false });
                 let g = if m.g == ' ' {
                     String::new()
                 } else if m.g == m.q && !m.filled {

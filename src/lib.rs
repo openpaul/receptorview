@@ -9,6 +9,7 @@ pub mod formats;
 pub mod input;
 pub mod pairing;
 pub mod project;
+pub mod curation;
 pub mod props;
 pub mod refs;
 pub mod seq;
@@ -81,9 +82,68 @@ pub fn annotate_range(start: usize, end: usize, scheme: &str) -> String {
 }
 
 /// Re-annotate sequence `i` with another allele for `seg` (empty `call`: back to the best hit).
+/// `when`: the time for the change log (TT.MM.JJJJ HH:MM), as in all curation calls.
 #[wasm_bindgen]
-pub fn choose_allele(i: usize, seg: &str, call: &str) -> Result<String, JsError> {
-    session::with(|s| s.choose_allele(i, seg, call)).map(|r| json(&r)).ok_or_else(missing)
+pub fn choose_allele(i: usize, seg: &str, call: &str, when: &str) -> Result<String, JsError> {
+    session::with(|s| {
+        s.now = when.into();
+        s.choose_allele(i, seg, call)
+    })
+    .map(|r| json(&r))
+    .ok_or_else(missing)
+}
+
+// ---------- curation ----------
+
+fn curate<T: serde::Serialize>(when: &str, f: impl FnOnce(&mut session::Session) -> Result<T, String>) -> Result<String, JsError> {
+    session::with(|s| {
+        s.now = when.into();
+        f(s)
+    })
+    .map(|r| json(&r))
+    .map_err(|e| JsError::new(&e))
+}
+
+/// Status (new, flagged, edited, reviewed, excluded) of chains (a JSON array of indices). Returns their rows.
+#[wasm_bindgen]
+pub fn set_status(chains: &str, status: &str, when: &str) -> Result<String, JsError> {
+    let chains: Vec<usize> = serde_json::from_str(chains).map_err(|e| JsError::new(&e.to_string()))?;
+    curate(when, |s| s.set_status(&chains, status))
+}
+
+#[wasm_bindgen]
+pub fn set_note(i: usize, note: &str, when: &str) -> Result<String, JsError> {
+    curate(when, |s| s.set_note(i, note))
+}
+
+/// Correct `field` (locus, productive: T/F) of chain `i`; empty `value` takes it back.
+#[wasm_bindgen]
+pub fn correct(i: usize, field: &str, value: &str, when: &str) -> Result<String, JsError> {
+    curate(when, |s| s.correct(i, field, value))
+}
+
+/// Replace `len` letters at `pos` of chain `i`'s sequence with `to` and annotate again.
+#[wasm_bindgen]
+pub fn fix_base(i: usize, pos: usize, len: usize, to: &str, when: &str) -> Result<String, JsError> {
+    curate(when, |s| s.fix_base(i, pos, len, to))
+}
+
+#[wasm_bindgen]
+pub fn undo_fix(i: usize, when: &str) -> Result<String, JsError> {
+    curate(when, |s| s.undo_fix(i))
+}
+
+/// The ends of chain `i`'s completed sequence: `{no_fill_5, no_fill_3, cut_5, cut_3}` as JSON.
+#[wasm_bindgen]
+pub fn set_ends(i: usize, ends: &str, when: &str) -> Result<String, JsError> {
+    let ends: annotate::Ends = serde_json::from_str(ends).map_err(|e| JsError::new(&e.to_string()))?;
+    curate(when, |s| s.set_ends(i, ends))
+}
+
+/// The change log, newest last.
+#[wasm_bindgen]
+pub fn change_log() -> String {
+    json(&session::with(|s| s.log.clone()))
 }
 
 /// Chains grouped into receptors (heavy + light, β + α), with how each pair was found.
@@ -94,8 +154,11 @@ pub fn receptors() -> String {
 
 /// Pair chain `i` with `j` (-1: keep `i` alone, -2: back to the automatic pairing). Returns the receptors.
 #[wasm_bindgen]
-pub fn set_partner(i: usize, j: i32) -> Result<String, JsError> {
-    session::with(|s| s.set_partner(i, j as i64)).ok_or_else(|| JsError::new("these chains can't be paired"))?;
+pub fn set_partner(i: usize, j: i32, when: &str) -> Result<String, JsError> {
+    session::with(|s| {
+        s.now = when.into();
+        s.set_partner(i, j as i64)
+    }).ok_or_else(|| JsError::new("these chains can't be paired"))?;
     Ok(receptors())
 }
 
@@ -112,7 +175,7 @@ pub fn detail(i: usize, per: usize, partner_index: i32) -> Result<String, JsErro
     session::with(|s| s.detail(i, per, partner(partner_index))).ok_or_else(missing)
 }
 
-/// A download: `kind` airr, completed or json, for sequence `one` (or all with -1). `{name, text}`.
+/// A download: `kind` airr, curated (AIRR without excluded chains), log (changes), completed or json, for sequence `one` (or all with -1). `{name, text}`.
 #[wasm_bindgen]
 pub fn download(kind: &str, one: i32) -> Result<String, JsError> {
     let one = (one >= 0).then_some(one as usize);

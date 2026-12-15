@@ -46,6 +46,12 @@ sequences never leave the page.
 - **Calls in your file:** an AIRR table's own `v_call`, `d_call` and `j_call` are kept and
   compared with receptorview's; differences are marked ≠ and can be filtered, and the AIRR
   export has both. receptorview's own calls are used for everything else.
+- **Curation:** mark receptors reviewed, flagged or excluded (keys r, f, x, u), add notes,
+  correct the locus or productivity, choose other alleles, fix bases by clicking them in
+  the alignment (the read is annotated again; the original is kept), and decide how the
+  ends of the completed sequence are made (fill from germline or not, cut more read
+  bases). Export → Curated AIRR TSV leaves out excluded chains and adds your status,
+  notes and changes; Change log lists every change with its time.
 - **Projects:** your sequences, chosen alleles, pairs and settings are kept in the
   browser and come back when you reopen the page. Project → Save project file downloads
   them as one `.receptorview.json` file to open later or pass on.
