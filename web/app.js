@@ -541,7 +541,7 @@ async function renderDetail() {
     ["Mutations", side(mutationsCard)],
     ["Developability", side(developabilityCard)],
     ["3D structure", st >= 0 ? `<div class="chain-part" data-chain="${chains[st]}">${structureCard(ds[st].structure)}</div>` : ""],
-    ["Sequences & downloads", stack(sequencesCard)],
+    ["Sequences", stack(sequencesCard)],
   ].filter(([, html]) => html);
   const nav = parts.length > 2 ? `<nav class="secnav">${parts.map(([label], k) => `<a href="#" data-sec="${k}">${label}</a>`).join("")}</nav>` : "";
   el.innerHTML = `<article class="seq">${nav}${parts.map(([, html], k) => `<div class="sec" data-sec="${k}">${html}</div>`).join("")}</article>`;
@@ -588,6 +588,8 @@ function receptorHead(x, cands) {
       </span>
       ${picker}
       ${!x.confident && isPair(x) ? `<button type="button" class="mini" data-confirm="${anchor}:${other}" title="Keep these two together: the pair counts as chosen by you">Confirm pair</button>` : ""}
+      <span class="dl-receptor"><span class="muted">Download ${isPair(x) || x.extra.length ? "this receptor" : "this chain"}:</span>
+        <button type="button" class="mini" data-dl="airr" title="One AIRR file with a row per chain; paired chains share a cell_id">AIRR TSV</button><button type="button" class="mini" data-dl="completed" title="Completed V(D)J sequences of its chains, FASTA">FASTA</button><button type="button" class="mini" data-dl="json" title="All results for its chains, JSON">JSON</button></span>
       ${x.extra.length ? `<span class="muted">Also in this cell: ${x.extra.map((i) => `<a href="#" data-goto="${i}">${name(i)} (${esc(rows[i].locus ?? "?")})</a>`).join(", ")}</span>` : ""}
     </div>
   </section>`;
@@ -616,6 +618,7 @@ function bindReceptorHead(el, x, anchor) {
   });
   el.querySelectorAll("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); select(+a.dataset.goto); }));
   el.querySelectorAll("[data-status]").forEach((b) => b.addEventListener("click", () => setStatus_(chainsOf(x), b.dataset.status, false)));
+  el.querySelectorAll(".dl-receptor [data-dl]").forEach((b) => b.addEventListener("click", () => download(b.dataset.dl, chainsOf(x))));
 }
 
 // ---------- curation ----------
@@ -746,7 +749,6 @@ function bindChain(el, d, i) {
     b.textContent = "copied";
     setTimeout(() => (b.textContent = t), 900);
   }));
-  el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => download(b.dataset.dl, i)));
   if (d.structure) bindStructure(el, i, d.structure, call, (p) => { partners.set(i, p); renderDetail(); });
 }
 
@@ -925,17 +927,16 @@ function sequencesCard({ r, sequences }) {
       ${s.aa ? `<div class="mono">${s.filled ? faded(s) : esc(s.aa)}</div>` : ""}</div>
   </details>`;
   return `<section class="card">
-    <div class="section-head"><h2>Sequences &amp; downloads ${chainTag(r)}</h2>
-      <div class="actions"><span class="muted">This sequence:</span>${r.completed ? `<button type="button" data-dl="completed" ${titleAttr("Completed FASTA")}>Completed FASTA</button>` : ""}
-      <button type="button" data-dl="airr"${titleAttr("AIRR TSV")}>AIRR TSV</button><button type="button" data-dl="json"${titleAttr("JSON")}>JSON</button></div></div>
+    <div class="section-head"><h2>Sequences ${chainTag(r)}</h2></div>
     <p class="muted hint">Click a row to see the full nucleotide and protein sequence.</p>
     <div class="seqrows">${sequences.map(row).join("")}</div></section>`;
 }
 
 // ---------- downloads ----------
 /** `kind`: airr, completed or json; `one`: a sequence index, or -1 for all. */
-async function download(kind, one = -1) {
-  const { name, text } = await call("download", kind, one);
+/** Download `kind` for `chains` (a receptor's), or everything. */
+async function download(kind, chains = []) {
+  const { name, text } = await call("download", kind, JSON.stringify(chains));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: kind === "json" ? "application/json" : "text/plain" }));
   a.download = name;

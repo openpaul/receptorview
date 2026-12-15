@@ -311,10 +311,17 @@ impl Session {
     }
 
     /// `kind`: airr, completed or json; `one`: a single sequence, else all.
-    pub fn export(&self, kind: &str, one: Option<usize>) -> Option<(String, String)> {
-        let rs: &[Annotation] = match one {
-            Some(i) => std::slice::from_ref(self.results.get(i)?),
-            None => &self.results,
+    /// `kind`: airr, curated, log, completed or json; `only`: these chains (a receptor's), else all.
+    /// One file either way: an AIRR file has a row per chain, paired chains share a cell_id.
+    pub fn export(&self, kind: &str, only: Option<&[usize]>) -> Option<(String, String)> {
+        let idx: Vec<usize> = match only {
+            Some(is) => {
+                if is.is_empty() || is.iter().any(|&i| i >= self.results.len()) {
+                    return None;
+                }
+                is.to_vec()
+            }
+            None => (0..self.results.len()).collect(),
         };
         // pairs get a shared cell_id in the AIRR file
         let mut cell = vec![None; self.results.len()];
@@ -323,29 +330,24 @@ impl Session {
                 cell[k] = r.cell_id.clone();
             }
         }
-        let cells: Vec<Option<String>> = match one {
-            Some(i) => vec![cell[i].clone()],
-            None => cell,
-        };
-        let stem = match one {
-            Some(_) => export::file_stem(&rs[0].id),
+        let stem = match only {
+            Some(is) => {
+                let names: Vec<String> = is.iter().map(|&i| export::file_stem(&self.results[i].id)).collect();
+                // "mAb1_HC" + "mAb1_LC" → the receptor's cell id or the names joined
+                is.first().and_then(|&i| cell[i].clone()).filter(|_| is.len() > 1).map(|c| export::file_stem(&c)).unwrap_or_else(|| names.join("_"))
+            }
             None => "receptorview".into(),
         };
+        // excluded chains left out of the curated file
+        let idx: Vec<usize> = if kind == "curated" { idx.into_iter().filter(|&i| self.results[i].curation.status != Status::Excluded).collect() } else { idx };
+        let rs: Vec<Annotation> = idx.iter().map(|&i| self.results[i].clone()).collect();
+        let cells: Vec<Option<String>> = idx.iter().map(|&i| cell[i].clone()).collect();
         Some(match kind {
-            "airr" => (format!("{stem}_airr.tsv"), export::airr_tsv(rs, &cells)),
-            // excluded chains left out
-            "curated" => {
-                let keep: Vec<usize> = match one {
-                    Some(_) => vec![0].into_iter().filter(|_| rs[0].curation.status != Status::Excluded).collect(),
-                    None => self.curated(),
-                };
-                let kept: Vec<Annotation> = keep.iter().map(|&k| rs[k].clone()).collect();
-                let kept_cells: Vec<Option<String>> = keep.iter().map(|&k| cells[k].clone()).collect();
-                (format!("{stem}_curated_airr.tsv"), export::airr_tsv(&kept, &kept_cells))
-            }
+            "airr" => (format!("{stem}_airr.tsv"), export::airr_tsv(&rs, &cells)),
+            "curated" => (format!("{stem}_curated_airr.tsv"), export::airr_tsv(&rs, &cells)),
             "log" => (format!("{stem}_changes.tsv"), curation::log_tsv(&self.log)),
-            "completed" => (format!("{stem}_completed.fasta"), export::completed_fasta(rs)),
-            "json" => (format!("{stem}.json"), if one.is_some() { serde_json::to_string_pretty(&rs[0]).ok()? } else { serde_json::to_string_pretty(rs).ok()? }),
+            "completed" => (format!("{stem}_completed.fasta"), export::completed_fasta(&rs)),
+            "json" => (format!("{stem}.json"), if rs.len() == 1 && only.is_some() { serde_json::to_string_pretty(&rs[0]).ok()? } else { serde_json::to_string_pretty(&rs).ok()? }),
             _ => return None,
         })
     }

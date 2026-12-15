@@ -90,10 +90,10 @@ fn exports() {
     // the kappa example is the reverse strand: AIRR keeps the input orientation
     let kappa: Vec<&str> = lines[2].split('\t').collect();
     assert_eq!(kappa[head.iter().position(|h| *h == "rev_comp").unwrap()], "T");
-    let (name, fa) = s.export("completed", Some(0)).unwrap();
+    let (name, fa) = s.export("completed", Some(&[0])).unwrap();
     assert_eq!(name, "heavy_completed.fasta");
     assert!(fa.starts_with(">heavy IGHV3-23*01 IGHD3-22*01 IGHJ4*02 [added 1 nt"));
-    let (_, js) = s.export("json", Some(1)).unwrap();
+    let (_, js) = s.export("json", Some(&[1])).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&js).unwrap()["locus"], "IGK");
 }
 
@@ -283,6 +283,13 @@ fn curation_changes_are_logged_and_exported() {
     assert_eq!(lines[2][col("curation_note")], "check FR1 by Sanger");
     assert_eq!(lines[1][col("curation_edits")], "5' cut 6 nt");
     let (_, log) = s.export("log", None).unwrap();
+    // a receptor's chains: one file with a row per chain and their shared cell_id
+    let (name, pair) = s.export("airr", Some(&[0, 1])).unwrap();
+    let rows: Vec<Vec<&str>> = pair.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(rows.len(), 3, "{name}");
+    let cell = rows[0].iter().position(|h| *h == "cell_id").unwrap();
+    assert_eq!(rows[1][cell], rows[2][cell]);
+    assert!(name.ends_with("_airr.tsv") && !name.starts_with("receptorview"), "{name}");
     assert!(log.starts_with("when\tsequence_id\tchange\tbefore\tafter\n15.12.2026 10:00\t"));
 
     // and it all survives a project file

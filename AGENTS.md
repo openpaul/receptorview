@@ -158,6 +158,9 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
   none). Ours stay the calls; the list marks differences with ≠, and the AIRR export
   carries `input_v_call` … next to ours.
+- **Downloads are one file:** `Session::export(kind, only)` writes all chains, or a
+  receptor's chains, into one file (AIRR: a row per chain, paired chains share a
+  cell_id). The detail offers downloads per receptor, not per chain.
 - **Protein input:** `annotate_protein` aligns the protein (`align::AA`, identity
   scoring) to every V allele translated in its frame (`Refs::translated`, from the
   anchor codon), then J of that locus after the V; numbering is restricted to the V's

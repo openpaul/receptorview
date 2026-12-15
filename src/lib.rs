@@ -175,11 +175,13 @@ pub fn detail(i: usize, per: usize, partner_index: i32) -> Result<String, JsErro
     session::with(|s| s.detail(i, per, partner(partner_index))).ok_or_else(missing)
 }
 
-/// A download: `kind` airr, curated (AIRR without excluded chains), log (changes), completed or json, for sequence `one` (or all with -1). `{name, text}`.
+/// A download: `kind` airr, curated (AIRR without excluded chains), log (changes), completed
+/// or json, for the chains in `chains` (a JSON array, e.g. a receptor's) or all (`[]`). `{name, text}`.
 #[wasm_bindgen]
-pub fn download(kind: &str, one: i32) -> Result<String, JsError> {
-    let one = (one >= 0).then_some(one as usize);
-    let (name, text) = session::with(|s| s.export(kind, one)).ok_or_else(missing)?;
+pub fn download(kind: &str, chains: &str) -> Result<String, JsError> {
+    let chains: Vec<usize> = serde_json::from_str(chains).map_err(|e| JsError::new(&e.to_string()))?;
+    let only = (!chains.is_empty()).then_some(chains.as_slice());
+    let (name, text) = session::with(|s| s.export(kind, only)).ok_or_else(missing)?;
     Ok(json(&serde_json::json!({ "name": name, "text": text })))
 }
 
