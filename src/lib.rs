@@ -8,6 +8,7 @@ pub mod export;
 pub mod formats;
 pub mod input;
 pub mod pairing;
+pub mod project;
 pub mod props;
 pub mod refs;
 pub mod seq;
@@ -127,6 +128,24 @@ pub fn pdb(i: usize, partner_index: i32, atoms: &[f32], residue_atoms_json: &str
     Ok(json(&serde_json::json!({ "name": name, "text": text })))
 }
 
+// ---------- project ----------
+
+/// The current work as a project (JSON); `saved`: the time to note in it.
+#[wasm_bindgen]
+pub fn project(saved: &str) -> String {
+    json(&session::with(|s| s.to_project(saved)))
+}
+
+/// Open a project file. Returns `{n, info, scheme, reference}` (the germline set's summary);
+/// annotate with `annotate_range` afterwards.
+#[wasm_bindgen]
+pub fn open_project(text: &str) -> Result<String, JsError> {
+    let info = project::open(text).map_err(|e| JsError::new(&e))?;
+    let (n, scheme) = session::with(|s| (s.records.len(), s.scheme.clone()));
+    let reference: serde_json::Value = serde_json::from_str(&reference_summary()).unwrap_or_default();
+    Ok(json(&serde_json::json!({ "n": n, "info": info, "scheme": scheme, "reference": reference })))
+}
+
 // ---------- reference ----------
 
 /// Reference summary: `{info: {id, name, species, sources, builtin, skipped}, counts: {locus: {V: n, …}}, builtins}`.
@@ -150,6 +169,7 @@ fn summary(r: &refs::Refs) -> String {
 pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
     let r = refs::parse_custom(text, name).map_err(|e| JsError::new(&e))?;
     refs::set_reference(Some(r));
+    project::remember_custom(name, text);
     Ok(reference_summary())
 }
 

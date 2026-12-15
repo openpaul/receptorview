@@ -1,0 +1,153 @@
+//! A project: everything needed to come back to a piece of work. The input records, the
+//! user's choices (alleles, pairs) and the settings (numbering, germline set). Annotations
+//! are not stored: they are recomputed on load.
+//!
+//! The page keeps the current project in the browser (IndexedDB) and can save it as a
+//! `.receptorview.json` file. The format is versioned; newer fields must have defaults so
+//! older files keep loading.
+
+use crate::annotate::Overrides;
+use crate::input::Record;
+use crate::pairing::Manual;
+use crate::refs;
+use crate::session::Session;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+pub const FORMAT: &str = "receptorview-project";
+pub const VERSION: u32 = 1;
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Reference {
+    Builtin { id: String },
+    /// an uploaded germline set, kept whole so the project is complete
+    Custom { name: String, text: String },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProjectRecord {
+    pub id: String,
+    pub sequence: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Overrides::is_empty")]
+    pub alleles: Overrides,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Project {
+    pub format: String,
+    pub version: u32,
+    /// when it was saved, as the page says it (local time)
+    #[serde(default)]
+    pub saved: String,
+    pub scheme: String,
+    pub reference: Reference,
+    pub records: Vec<ProjectRecord>,
+    /// chains paired by the user
+    #[serde(default)]
+    pub pairs: Vec<(usize, usize)>,
+    /// chains the user keeps alone
+    #[serde(default)]
+    pub single: Vec<usize>,
+}
+
+/// The text of an uploaded germline set, kept for saving: `(name, text)`.
+static CUSTOM: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+pub fn remember_custom(name: &str, text: &str) {
+    if let Ok(mut c) = CUSTOM.lock() {
+        *c = Some((name.to_string(), text.to_string()));
+    }
+}
+
+fn current_reference() -> Reference {
+    let info = &refs::refs().info;
+    match CUSTOM.lock().ok().and_then(|c| c.clone()) {
+        Some((name, text)) if !info.builtin => Reference::Custom { name, text },
+        _ => Reference::Builtin { id: info.id.clone() },
+    }
+}
+
+impl Session {
+    pub fn to_project(&self, saved: &str) -> Project {
+        Project {
+            format: FORMAT.into(),
+            version: VERSION,
+            saved: saved.into(),
+            scheme: self.scheme.clone(),
+            reference: current_reference(),
+            records: self
+                .records
+                .iter()
+                .map(|(r, ov)| ProjectRecord { id: r.id.clone(), sequence: r.sequence.clone(), meta: r.meta.clone(), alleles: ov.clone() })
+                .collect(),
+            pairs: self.manual.pairs.clone(),
+            single: self.manual.single.iter().copied().collect(),
+        }
+    }
+
+    /// Replace the session with a project's input and choices (annotate afterwards).
+    pub fn load_project(&mut self, p: Project) {
+        self.records = p.records.into_iter().map(|r| (Record { id: r.id, sequence: r.sequence, meta: r.meta }, r.alleles)).collect();
+        self.results.clear();
+        self.scheme = p.scheme;
+        self.manual = Manual { pairs: p.pairs, single: p.single.into_iter().collect() };
+    }
+}
+
+/// Read a project file: check it, switch to its germline set, and load it into the session.
+/// Returns a one-line description.
+pub fn open(text: &str) -> Result<String, String> {
+    let head: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not a project file ({e})"))?;
+    if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
+        return Err("not a receptorview project file".into());
+    }
+    let version = head.get("version").and_then(|v| v.as_u64()).unwrap_or(0);
+    if version > VERSION as u64 {
+        return Err(format!("this project was saved by a newer receptorview (format {version}); reload the page to update it"));
+    }
+    let p: Project = serde_json::from_value(head).map_err(|e| format!("the project file is damaged ({e})"))?;
+    match &p.reference {
+        Reference::Builtin { id } => {
+            if !refs::use_builtin(id) {
+                return Err(format!("unknown germline set {id}"));
+            }
+        }
+        Reference::Custom { name, text } => {
+            refs::set_reference(Some(refs::parse_custom(text, name)?));
+            remember_custom(name, text);
+        }
+    }
+    let n = p.records.len();
+    let chosen = p.records.iter().filter(|r| !r.alleles.is_empty()).count();
+    let pairs = p.pairs.len();
+    let saved = p.saved.clone();
+    crate::session::with(|s| s.load_project(p));
+    let mut info = format!("project with {}", if n == 1 { "1 sequence".into() } else { format!("{n} sequences") });
+    if chosen > 0 {
+        info.push_str(&format!(", alleles chosen for {chosen}"));
+    }
+    if pairs > 0 {
+        info.push_str(&format!(", {pairs} pairs set by you"));
+    }
+    if !saved.is_empty() {
+        info.push_str(&format!(" (saved {saved})"));
+    }
+    Ok(info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_other_files() {
+        assert!(open("{\"format\":\"x\"}").unwrap_err().contains("not a receptorview project"));
+        assert!(open("not json").unwrap_err().starts_with("not a project file"));
+        let newer = format!("{{\"format\":\"{FORMAT}\",\"version\":99}}");
+        assert!(open(&newer).unwrap_err().contains("newer receptorview"));
+    }
+}

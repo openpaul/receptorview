@@ -219,16 +219,22 @@ pub struct Annotation {
 }
 
 /// Alleles the user chose instead of the best hits, by segment.
-#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, Serialize)]
 pub struct Overrides {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub v: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub j: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub c: Option<String>,
+}
+
+impl Overrides {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {

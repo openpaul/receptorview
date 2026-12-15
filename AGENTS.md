@@ -142,6 +142,14 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   Isotype labels: `isotype()` in `src/annotate/complete.rs`.
 - **Adapters:** `src/adapters.rs` checks the flanks outside V…J/C on both strands (≥ 12
   matching nt, ≥ 85% identity) plus poly-A/T runs of ≥ 10.
+- **Projects:** `src/project.rs` writes the input records, chosen alleles, manual pairs,
+  numbering scheme and germline set (an uploaded set as its full text) as
+  `receptorview-project` JSON, version 1; annotations are recomputed on open. New fields
+  need serde defaults so old files keep loading; a newer version is refused with a
+  message. The page autosaves it to IndexedDB (`receptorview` / `projects` / `current`)
+  600 ms after a change, restores it on load, and saves/opens `.receptorview.json` files
+  from the Project menu (or by dropping one). The worker returns parsed JSON, so the page
+  stringifies the project before storing it.
 - **Pairing state:** `Session.manual` holds the user's pairs and splits by chain index and
   is cleared with a new input; receptors are recomputed on every call (cheap). The 3D
   partner `Auto` (-1) is the receptor partner, resolved in `session.rs`.
@@ -165,7 +173,7 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
 1. ~~Full-window shell and a sortable, filterable list.~~
 2. ~~Pairs as the main unit.~~ Not done: dragging an unpaired chain onto a receptor (the
    partner picker covers it).
-3. **Session persistence:** IndexedDB, plus save/open a project file.
+3. ~~Session persistence.~~
 4. **Curation:** status (new / flagged / edited / reviewed / excluded) and notes per
    receptor; corrections to calls, locus and productivity; base fixes in the alignment
    with re-annotation (original read kept); curated AIRR export with status, edits and

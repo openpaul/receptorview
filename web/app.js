@@ -83,6 +83,7 @@ async function run() {
   setStatus(!n ? input.info || "No sequences found"
     : `${input.info ? input.info + " · " : ""}${plural(n, "sequence")}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`);
   render();
+  autosave();
 }
 
 const start = () => { selected = 0; run(); };
@@ -97,6 +98,15 @@ document.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("c
 }));
 
 async function loadFiles(files) {
+  const proj = files.find((f) => /\.json$/i.test(f.name));
+  if (proj) {
+    try {
+      await openProject(await proj.text(), `Opened ${proj.name}`);
+    } catch (e) {
+      setStatus(`${proj.name}: ${e.message}`);
+    }
+    return;
+  }
   setStatus("Reading…");
   await call("clear_input");
   const infos = [];
@@ -155,8 +165,17 @@ function showReference(ref) {
     .map(([locus, c]) => `<span title="${locus}: ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles">${locus}</span>`)
     .join("") + `<span class="src muted" title="${esc(info.sources)}">sources</span>`;
 }
-call("reference_summary").then((ref) => {
+call("reference_summary").then(async (ref) => {
   showReference(ref);
+  const last = await idb("get", "current").catch(() => null);
+  if (typeof last?.text === "string") {
+    try {
+      await openProject(last.text, "Restored your last session");
+      return;
+    } catch (e) {
+      setStatus(`Couldn't restore your last session: ${e.message}`);
+    }
+  }
   const saved = localStorage.getItem(REF_KEY);
   if (saved && saved !== ref.info.id && ref.builtins?.some((b) => b.id === saved)) swapReference("use_builtin", saved);
 });
@@ -521,6 +540,7 @@ async function setPartner(i, j) {
   }
   selected = i;
   render();
+  autosave();
 }
 
 function bindReceptorHead(el, x, anchor) {
@@ -543,6 +563,7 @@ function bindChain(el, d, i) {
     rows[i] = await call("choose_allele", i, sel.dataset.seg, sel.value);
     await refreshReceptors();
     render();
+    autosave();
   }));
   el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async (e) => {
     e.preventDefault();
@@ -736,5 +757,92 @@ $("#dl-airr").addEventListener("click", () => download("airr"));
 $("#dl-completed").addEventListener("click", () => download("completed"));
 $("#dl-json").addEventListener("click", () => download("json"));
 // the Export menu closes after a choice or a click elsewhere
-$("#export-menu").addEventListener("click", (e) => e.target.closest("button") && $("#export-menu").removeAttribute("open"));
-addEventListener("click", (e) => !e.target.closest("#export-menu") && $("#export-menu").removeAttribute("open"));
+document.querySelectorAll("details.menu").forEach((m) => m.addEventListener("click", (e) => e.target.closest("button") && m.removeAttribute("open")));
+addEventListener("click", (e) => document.querySelectorAll("details.menu[open]").forEach((m) => !m.contains(e.target) && m.removeAttribute("open")));
+
+// ---------- project: kept in this browser, saved and opened as a file ----------
+/** IndexedDB with one store: `idb("get", key)`, `idb("put", key, value)`, `idb("delete", key)`. */
+function idb(op, key, value) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("receptorview", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("projects");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction("projects", op === "get" ? "readonly" : "readwrite");
+      const store = tx.objectStore("projects");
+      const r = op === "put" ? store.put(value, key) : store[op](key);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    };
+  });
+}
+const two = (n) => String(n).padStart(2, "0");
+/** 15.12.2026 10:42 */
+const stamp = (d = new Date()) => `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+
+let saveTimer = 0;
+/** Keep the current work in this browser, a moment after the last change. */
+function autosave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const when = stamp();
+    try {
+      if (!rows.length) await idb("delete", "current");
+      else await idb("put", "current", { text: JSON.stringify(await call("project", when)), saved: when });
+      $("#saved").textContent = rows.length ? `Saved in this browser ${when.slice(-5)}` : "";
+      $("#saved").title = "Your sequences and choices are kept in this browser and come back when you open the page again. Use Project → Save project file to keep a copy.";
+    } catch (e) {
+      $("#saved").textContent = "Not saved in this browser";
+      $("#saved").title = `This browser doesn't allow saving here (${e.message}). Use Project → Save project file.`;
+    }
+  }, 600);
+}
+
+/** Load a project's input, choices and settings, then annotate it. */
+async function openProject(text, how) {
+  const res = await call("open_project", text);
+  $("#scheme").value = res.scheme;
+  showReference(res.reference);
+  if (res.reference.info.builtin) localStorage.setItem(REF_KEY, res.reference.info.id);
+  const fasta = await call("input_fasta");
+  input = { text: fasta, info: `${how}: ${res.info}` };
+  seqEl.value = fasta;
+  partners.clear();
+  selected = 0;
+  await run();
+}
+
+$("#proj-new").addEventListener("click", async () => {
+  if (rows.length && !confirm("Start a new project? The current sequences and your choices are removed from this browser. Save a project file first if you want to keep them.")) return;
+  await call("clear_input");
+  rows = [];
+  receptors = [];
+  input = null;
+  seqEl.value = "";
+  showInput = true;
+  render();
+  autosave();
+  setStatus("New project");
+  seqEl.focus();
+});
+$("#proj-open").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  $("#project-menu").removeAttribute("open");
+  if (!f) return;
+  try {
+    await openProject(await f.text(), `Opened ${f.name}`);
+  } catch (err) {
+    setStatus(`${f.name}: ${err.message}`);
+  }
+});
+$("#proj-save").addEventListener("click", async () => {
+  if (!rows.length) return setStatus("Nothing to save yet: paste or open sequences first.");
+  const d = new Date();
+  const text = JSON.stringify(await call("project", stamp(d)), null, 1);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = `receptorview-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.receptorview.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});

@@ -9,6 +9,14 @@
 <body>
   <header class="appbar">
     <div class="brand"><span class="logo" aria-hidden="true">⟨VDJ⟩</span><h1>receptorview</h1></div>
+    <details class="menu" id="project-menu">
+      <summary class="bar-btn">Project</summary>
+      <div class="menu-items left">
+        <button type="button" id="proj-new" title="Start again with an empty input">New</button>
+        <label class="menu-file" title="Open a .receptorview.json file saved earlier">Open project file…<input type="file" id="proj-open" accept=".json,application/json"></label>
+        <button type="button" id="proj-save" title="Download the sequences, your choices and the settings as one file">Save project file</button>
+      </div>
+    </details>
     <button type="button" id="show-input" class="bar-btn hidden" title="Paste or open sequences">Input</button>
     <span class="spacer"></span>
     <label class="bar-field">Germline
@@ -67,7 +75,7 @@
         <button type="button" id="widen" class="mini" title="Show all columns across the whole window (Esc goes back)">Expand</button>
       </div>
       <div class="table-wrap"><table id="batch-table"></table></div>
-      <div class="list-foot"><span id="list-status" class="status"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k)">↑ ↓ to move</span></div>
+      <div class="list-foot"><span id="list-status" class="status"></span><span id="saved" class="muted"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k)">↑ ↓ to move</span></div>
     </aside>
     <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div>
     <main class="detail-pane" id="main">

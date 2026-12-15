@@ -39,6 +39,9 @@ sequences never leave the page.
 - **Inputs:** FASTA or bare sequences; CSV/TSV/Excel tables (the sequence and ID
   columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
   Sanger `.ab1` traces (the instrument's base calls, no QC).
+- **Projects:** your sequences, chosen alleles, pairs and settings are kept in the
+  browser and come back when you reopen the page. Project → Save project file downloads
+  them as one `.receptorview.json` file to open later or pass on.
 - **Exports:** AIRR rearrangement TSV (with `cell_id`/`clone_id`), completed FASTA, JSON.
 - **Constant region and isotype:** reads that run past J are aligned to the constant genes
   (CH1 / C exon 1) and reported as IgM, IgD, IgG1–4, IgA1/2, IgE, κ, λ or TRAC/TRBC/TRGC/

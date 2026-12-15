@@ -30,6 +30,18 @@ fn custom_fasta_reference_swaps_in_and_out() {
     let t = annotate_record("t", &trb, "imgt");
     assert!(t.v.is_none(), "{:?}", t.v.as_ref().map(|h| (&h.call, h.identity)));
 
+    // a project keeps an uploaded set whole, and opening it brings the set back
+    receptorview::project::remember_custom("mini", &fasta);
+    let mut sess = receptorview::session::Session { scheme: "imgt".into(), ..Default::default() };
+    sess.set_input(receptorview::input::parse_text(&format!(">x\n{read}\n")));
+    let saved = serde_json::to_string(&sess.to_project("")).unwrap();
+    assert!(saved.contains("\"kind\":\"custom\",\"name\":\"mini\""));
+    set_reference(None);
+    assert_eq!(refs().info.name, "Human");
+    receptorview::project::open(&saved).unwrap();
+    assert_eq!(refs().info.name, "mini");
+    assert_eq!(refs().alleles.len(), 3);
+
     set_reference(None);
     let a = annotate_record("x", &read, "imgt");
     assert_eq!(a.reference, "Human");

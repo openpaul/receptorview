@@ -170,3 +170,31 @@ fn session_is_per_thread_state() {
         assert_eq!(s.records.len(), 3);
     });
 }
+
+#[test]
+fn project_round_trip() {
+    let mut s = annotated(&examples());
+    s.choose_allele(0, "v", "IGHV3-23D*01").unwrap();
+    s.set_partner(0, -1).unwrap(); // keep the heavy chain alone
+    let p = s.to_project("15.12.2026 10:42");
+    let text = serde_json::to_string(&p).unwrap();
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["format"], "receptorview-project");
+    assert_eq!(v["reference"], serde_json::json!({ "kind": "builtin", "id": "human" }));
+    assert_eq!(v["records"][0]["alleles"], serde_json::json!({ "v": "IGHV3-23D*01" }));
+    assert!(v["records"][1].get("alleles").is_none());
+    assert_eq!(v["single"], serde_json::json!([0]));
+
+    // a new session from the file gives the same choices and receptors
+    let mut t = Session::default();
+    t.load_project(serde_json::from_str(&text).unwrap());
+    t.annotate_range(0, 3, &t.scheme.clone());
+    assert_eq!(t.results[0].v.as_ref().unwrap().call, "IGHV3-23D*01");
+    let names = |s: &Session| s.receptors().iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&t), names(&s));
+    assert_eq!(t.partner_of(0), None);
+
+    // and through the page's entry point, which also checks the file
+    let info = receptorview::project::open(&text).unwrap();
+    assert_eq!(info, "project with 3 sequences, alleles chosen for 1 (saved 15.12.2026 10:42)");
+}

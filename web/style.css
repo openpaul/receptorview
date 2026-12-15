@@ -433,3 +433,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 #batch-table td.id { max-width: 14ch; }
 #batch-table td, #batch-table th { padding-inline: 0.4rem; }
 .pair-cols .summary-top h2 { font-size: 1rem; overflow-wrap: anywhere; }
+.menu-items.left { left: 0; right: auto; }
+.menu-file { font-size: 13px; padding: 0.35rem 0.6rem; border-radius: 7px; cursor: pointer; }
+.menu-file:hover { background: var(--bg); }
+.menu-file input { display: none; }
+#saved { white-space: nowrap; margin-left: auto; }
