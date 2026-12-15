@@ -158,6 +158,15 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
       </div>
     </dialog>
 
+  <dialog id="swap-confirm" class="card" aria-labelledby="swap-confirm-title">
+    <form method="dialog">
+      <h2 id="swap-confirm-title">Change the germline set?</h2>
+      <p>Your sequences are annotated again with the new set.</p>
+      <p id="swap-confirm-list" class="muted"></p>
+      <p class="small muted">Review status, notes, fixed bases, trims and pairings stay. The alleles you picked by hand are reset. Undo brings everything back.</p>
+      <div class="row end"><button value="cancel" class="mini">Cancel</button> <button value="ok" class="mini primary" autofocus>Change germline set</button></div>
+    </form>
+  </dialog>
   <dialog id="credits-dialog" class="card wide" aria-labelledby="credits-title">
     <div class="section-head"><h2 id="credits-title">What receptorview is built on</h2>
       <button type="button" class="link dialog-close" aria-label="Close">✕</button></div>

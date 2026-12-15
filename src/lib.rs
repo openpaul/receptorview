@@ -147,6 +147,12 @@ pub fn change_log() -> String {
     json(&session::with(|s| s.log.clone()))
 }
 
+/// What was changed by hand so far, as phrases; `[]` when nothing.
+#[wasm_bindgen]
+pub fn changes() -> String {
+    json(&session::with(|s| s.changes()))
+}
+
 /// Chains grouped into receptors (heavy + light, β + α), with how each pair was found.
 #[wasm_bindgen]
 pub fn receptors() -> String {

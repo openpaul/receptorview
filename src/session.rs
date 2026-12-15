@@ -62,6 +62,25 @@ impl Session {
         }
     }
 
+    /// What the user has done by hand, as short phrases ("3 reviewed", "2 notes"…); empty when nothing.
+    pub fn changes(&self) -> Vec<String> {
+        let n = |k: usize, one: &str, many: &str| (k > 0).then(|| format!("{k} {}", if k == 1 { one } else { many }));
+        let cur = || self.curation.iter();
+        let picks: usize = self.records.iter().map(|(_, o)| [&o.v, &o.d, &o.j, &o.c].iter().filter(|x| x.is_some()).count()).sum();
+        [
+            n(cur().filter(|c| c.status != crate::curation::Status::New).count(), "chain with a review status", "chains with a review status"),
+            n(cur().filter(|c| !c.note.trim().is_empty()).count(), "note", "notes"),
+            n(cur().map(|c| c.fixes.len()).sum(), "fixed base", "fixed bases"),
+            n(cur().filter(|c| c.locus.is_some() || c.productive.is_some()).count(), "corrected locus or productive call", "corrected locus or productive calls"),
+            n(picks, "allele you picked", "alleles you picked"),
+            n(self.records.iter().filter(|(_, o)| !o.ends.is_auto()).count(), "trimmed or untrimmed end", "trimmed or untrimmed ends"),
+            n(self.manual.pairs.len() + self.manual.single.len(), "pairing you set", "pairings you set"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     pub fn input_fasta(&self) -> String {
         input::to_fasta(&self.records.iter().map(|r| r.0.clone()).collect::<Vec<_>>())
     }

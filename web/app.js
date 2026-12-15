@@ -243,7 +243,21 @@ function swapBusy(on, what = "") {
   $("#workspace").classList.toggle("swapping", on && rows.length > 0);
   $("#germ-menu summary").classList.toggle("busy", on);
 }
+/** Ask before a new germline set, when anything was changed by hand. Resolves to true to go on. */
+async function confirmSwap() {
+  if (!rows.length) return true;
+  const done = await call("changes");
+  if (!done.length) return true;
+  $("#swap-confirm-list").textContent = `You have made: ${done.join(", ")}.`;
+  const dlg = $("#swap-confirm");
+  return new Promise((resolve) => {
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true });
+    dlg.returnValue = "cancel";
+    dlg.showModal();
+  });
+}
 async function swapReference(fn, ...args) {
+  if (!(await confirmSwap())) return showReference(reference); // put the pickers back
   const hadRows = rows.length;
   swapBusy(true, fn === "use_version" ? "Switching germline version" : "Switching germline set");
   try {
