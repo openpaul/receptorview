@@ -3,6 +3,7 @@
 import { EXAMPLES } from "./examples.js";
 import { structureCard, bindStructure } from "./structure.js";
 import { ab, gloss, titleAttr } from "./glossary.js";
+import "./tooltip.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
