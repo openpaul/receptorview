@@ -147,11 +147,19 @@ addEventListener("drop", (e) => {
 
 // ---------- reference ----------
 let reference = null; // {info, counts, builtins}
-const REF_KEY = "receptorview-reference";
+const REF_KEY = "receptorview-reference"; // "human" or "human@20260101" (not the latest)
+/** 2026-05-27 → 27.05.2026 */
+const deDate = (d) => (d ? d.split("-").reverse().join(".") : "");
 function showReference(ref) {
   reference = ref;
   const { info, counts, builtins } = ref;
   const sel = $("#ref-select");
+  const vsel = $("#ref-version");
+  const versions = builtins?.find((b) => b.id === info.id)?.versions ?? [];
+  vsel.classList.toggle("hidden", !info.builtin);
+  vsel.innerHTML = versions.map((v, k) => `<option value="${esc(v.id)}" title="${esc(v.parts.join(", "))}">${deDate(v.date)}${k === 0 ? " · latest" : ""}</option>`).join("");
+  vsel.value = info.version;
+  vsel.title = `Version of the germline set, by the release date of its OGRDB sets: ${info.parts.map((p) => `${p.set} ${p.version}`).join(", ")}`;
   const group = $("#ref-builtins");
   if (builtins && group.children.length !== builtins.length) {
     group.innerHTML = builtins.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
@@ -163,8 +171,27 @@ function showReference(ref) {
   sel.title = `${info.name}: ${info.sources}`;
   $("#refs").innerHTML = Object.entries(counts)
     .map(([locus, c]) => `<span title="${locus}: ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ")} alleles">${locus}</span>`)
-    .join("") + `<span class="src muted" title="${esc(info.sources)}">sources</span>`;
+    .join("") + `<span class="src muted" title="${esc([info.sources, ...info.parts.map(partLine)].join("\n"))}">sources</span>`;
 }
+/** "OGRDB IGH_VDJ release 10 (27.05.2026)", "KI TCR … downloaded 15.12.2026", "Ensembl … release 116" */
+const partLine = (p) => p.source === "OGRDB" ? `OGRDB ${p.set} release ${p.version} (${deDate(p.date)})`
+  : p.source === "Ensembl" ? `Ensembl ${p.set}, release ${p.version}`
+  : `${p.source} ${p.set}, downloaded ${deDate(p.date)} (no versions published)`;
+
+/** Fetch the parts of an older germline version (`{need, id, version}`), check them, load it. */
+async function fetchVersion(res) {
+  setStatus(`Loading germline version ${res.version}…`);
+  const texts = await Promise.all(res.need.map(async ({ file, sha256 }) => {
+    const r = await fetch(`refs/${file}`);
+    if (!r.ok) throw new Error(`${file}: ${r.status}`);
+    const text = await r.text();
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (hash !== sha256) throw new Error(`${file} is not the file this version was made from`);
+    return text;
+  }));
+  return call("load_version", res.id, res.version, JSON.stringify(texts));
+}
+const refKey = (info) => (info.latest ? info.id : `${info.id}@${info.version}`);
 call("reference_summary").then(async (ref) => {
   showReference(ref);
   const last = await idb("get", "current").catch(() => null);
@@ -176,17 +203,21 @@ call("reference_summary").then(async (ref) => {
       setStatus(`Couldn't restore your last session: ${e.message}`);
     }
   }
-  const saved = localStorage.getItem(REF_KEY);
-  if (saved && saved !== ref.info.id && ref.builtins?.some((b) => b.id === saved)) swapReference("use_builtin", saved);
+  const [id, version] = (localStorage.getItem(REF_KEY) ?? "").split("@");
+  const known = ref.builtins?.find((b) => b.id === id);
+  if (known && (id !== ref.info.id || (version && version !== ref.info.version))) {
+    swapReference("use_version", id, known.versions.some((v) => v.id === version) ? version : known.versions[0].id);
+  }
 });
 
 async function swapReference(fn, ...args) {
   try {
-    const ref = await call(fn, ...args);
+    let ref = await call(fn, ...args);
+    if (ref.need) ref = await fetchVersion(ref);
     showReference(ref);
-    if (ref.info.builtin) localStorage.setItem(REF_KEY, ref.info.id);
+    if (ref.info.builtin) localStorage.setItem(REF_KEY, refKey(ref.info));
     const skipped = ref.info.skipped ?? [];
-    const note = `Using ${ref.info.name} (${Object.keys(ref.counts).join(", ")})${skipped.length ? ` · ${plural(skipped.length, "entry", "entries")} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""}` : ""}`;
+    const note = `Using ${ref.info.name}${ref.info.builtin ? `, version ${ref.info.version.replace(/(\d{4})(\d\d)(\d\d)/, "$3.$2.$1")}${ref.info.latest ? " (latest)" : ""}` : ""} (${Object.keys(ref.counts).join(", ")})${skipped.length ? ` · ${plural(skipped.length, "entry", "entries")} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""}` : ""}`;
     if (!ref.info.builtin) {
       $("#ref-msg").textContent = note;
       setTimeout(() => $("#ref-panel").close(), skipped.length ? 6000 : 1500);
@@ -207,6 +238,7 @@ $("#ref-select").addEventListener("change", (e) => {
     showReference(reference); // keep showing the set in use until a file is loaded
   } else if (v !== "custom") swapReference("use_builtin", v);
 });
+$("#ref-version").addEventListener("change", (e) => swapReference("use_version", reference.info.id, e.target.value));
 $("#ref-close").addEventListener("click", () => $("#ref-panel").close());
 $("#about").addEventListener("click", () => $("#about-dialog").showModal());
 document.querySelectorAll("dialog").forEach((d) => {
@@ -307,6 +339,7 @@ const STATUS = {
   paired: (is, x) => isPair(x),
   unpaired: (is, x) => !isPair(x),
   check: (is, x) => !x.confident,
+  differs: (is) => is.some((i) => ["v", "d", "j"].some((s) => rows[i][s]?.input)),
 };
 
 /** List columns. `wide`: only in the expanded list. `when`: only if the data has it. `sort`: value to sort by. */
@@ -428,7 +461,7 @@ const prodMark = (r) => {
   const [sign, cls] = { productive: ["✓", "good"], "non-productive": ["✗", "bad"], failed: ["!", "bad"] }[st] ?? ["–", "muted"];
   return `<span class="mark ${cls}" title="${esc(`${r.locus ?? ""} ${r.error ?? (gloss(st) ? `${st}: ${gloss(st)}` : st)}`.trim())}">${sign}</span>`;
 };
-const callOf = (h) => `${esc(h?.call ?? "–")}${h?.forced ? " ✎" : ""}`;
+const callOf = (h) => `${esc(h?.call ?? "–")}${h?.forced ? " ✎" : ""}${h?.input ? ` <span class="differs" title="Your file calls this ${esc(h.input)}. receptorview keeps its own call: mutations, CDRs and numbering come from its alignment.">≠</span>` : ""}`;
 
 function renderTable() {
   const cols = columns();
@@ -577,8 +610,16 @@ function bindChain(el, d, i) {
   if (d.structure) bindStructure(el, i, d.structure, call, (p) => { partners.set(i, p); renderDetail(); });
 }
 
-function geneBox(label, h, seg) {
-  if (!h) return `<div class="gene"><div class="k"${titleAttr(label)}>${label}</div><div class="v muted">not found</div></div>`;
+/** The input file's own call for this gene, when it has one: same, or marked where it differs. */
+function inputLine(inputs, seg) {
+  const c = inputs?.find((x) => x.segment === seg);
+  if (!c) return "";
+  const what = { same: "agrees", allele: "other allele", gene: "other gene or name", none: "we found none" }[c.agree];
+  return `<div class="input-call ${c.agree === "same" ? "same" : "differs"}" title="The call in your file. receptorview keeps its own: mutations, CDRs and numbering come from its alignment.">your file: <span class="mono">${esc(c.input)}</span> · ${what}</div>`;
+}
+
+function geneBox(label, h, seg, inputs) {
+  if (!h) return `<div class="gene"><div class="k"${titleAttr(label)}>${label}</div><div class="v muted">not found</div>${inputLine(inputs, seg)}</div>`;
   const ties = h.ties.filter((t) => t !== h.call);
   const func = h.functional === false ? ` ${badge("bad", "ORF/P", "Non-functional in the reference set")}` : "";
   const alts = h.alternatives.filter((a) => a.call !== h.call);
@@ -594,7 +635,7 @@ function geneBox(label, h, seg) {
       ${alts.length || h.forced ? `<select class="gene-pick" data-seg="${seg}" title="Re-annotate against another allele">${opts.join("")}</select>` : ""}</div>
     <div class="v">${esc(h.call)}${func}</div>
     <div class="sub" title="Share of aligned bases identical to the germline allele · length of the aligned part of your sequence">${pct(h.identity)} identity · ${h.q_end - h.q_start} ${ab("nt")}</div>
-    ${ties.length ? `<div class="ties" title="${esc(ties.join(", "))}">equally good: ${esc(ties.slice(0, 3).join(", "))}${ties.length > 3 ? ` +${ties.length - 3}` : ""}</div>` : ""}</div>`;
+    ${ties.length ? `<div class="ties" title="${esc(ties.join(", "))}">equally good: ${esc(ties.slice(0, 3).join(", "))}${ties.length > 3 ? ` +${ties.length - 3}` : ""}</div>` : ""}${inputLine(inputs, seg)}</div>`;
 }
 
 const stat = (k, v, title = gloss(k)) => `<div class="stat"${title ? ` title="${esc(title)}"` : ""}><span class="k">${k}</span><span class="v">${v}</span></div>`;
@@ -621,7 +662,7 @@ function summaryCard({ r, hint, strip }) {
       <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} ${ab("nt")}`} · ${ab(r.scheme.toUpperCase())} numbering${r.reference ? ` · ${esc(r.reference)}` : ""}</span>
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}${hint ? ` ${esc(hint)}` : ""}</li></ul>` : ""}
-    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${heavy ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
+    ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v", r.input_calls)}${heavy ? geneBox("D gene", r.d, "d", r.input_calls) : ""}${geneBox("J gene", r.j, "j", r.input_calls)}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
     ${r.error ? "" : `<div class="cdr3-box">
       <div class="stat" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)"><span class="k">Junction (aa)</span><span class="big">${junction}</span></div>
       ${r.cdr3_aa ? stat("CDR3 length", `${r.cdr3_aa.length} aa`, "IMGT CDR3: the junction without the conserved Cys104 and Trp/Phe118") : ""}
@@ -800,10 +841,14 @@ function autosave() {
 
 /** Load a project's input, choices and settings, then annotate it. */
 async function openProject(text, how) {
-  const res = await call("open_project", text);
+  let res = await call("open_project", text);
+  if (res.need) {
+    await fetchVersion(res);
+    res = await call("open_project", text);
+  }
   $("#scheme").value = res.scheme;
   showReference(res.reference);
-  if (res.reference.info.builtin) localStorage.setItem(REF_KEY, res.reference.info.id);
+  if (res.reference.info.builtin) localStorage.setItem(REF_KEY, refKey(res.reference.info));
   const fasta = await call("input_fasta");
   input = { text: fasta, info: `${how}: ${res.info}` };
   seqEl.value = fasta;

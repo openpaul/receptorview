@@ -21,7 +21,12 @@ pub const VERSION: u32 = 1;
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Reference {
-    Builtin { id: String },
+    Builtin {
+        id: String,
+        /// YYYYMMDD; missing in files from before versions: the latest
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        version: String,
+    },
     /// an uploaded germline set, kept whole so the project is complete
     Custom { name: String, text: String },
 }
@@ -67,7 +72,7 @@ fn current_reference() -> Reference {
     let info = &refs::refs().info;
     match CUSTOM.lock().ok().and_then(|c| c.clone()) {
         Some((name, text)) if !info.builtin => Reference::Custom { name, text },
-        _ => Reference::Builtin { id: info.id.clone() },
+        _ => Reference::Builtin { id: info.id.clone(), version: info.version.clone() },
     }
 }
 
@@ -98,9 +103,15 @@ impl Session {
     }
 }
 
+pub enum Opened {
+    /// loaded; a one-line description
+    Done(String),
+    /// the project's germline version must be fetched and loaded first
+    Need { id: String, version: String },
+}
+
 /// Read a project file: check it, switch to its germline set, and load it into the session.
-/// Returns a one-line description.
-pub fn open(text: &str) -> Result<String, String> {
+pub fn open(text: &str) -> Result<Opened, String> {
     let head: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not a project file ({e})"))?;
     if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
         return Err("not a receptorview project file".into());
@@ -111,9 +122,14 @@ pub fn open(text: &str) -> Result<String, String> {
     }
     let p: Project = serde_json::from_value(head).map_err(|e| format!("the project file is damaged ({e})"))?;
     match &p.reference {
-        Reference::Builtin { id } => {
+        Reference::Builtin { id, version } if version.is_empty() => {
             if !refs::use_builtin(id) {
                 return Err(format!("unknown germline set {id}"));
+            }
+        }
+        Reference::Builtin { id, version } => {
+            if !refs::use_version(id, version)? {
+                return Ok(Opened::Need { id: id.clone(), version: version.clone() });
             }
         }
         Reference::Custom { name, text } => {
@@ -136,7 +152,7 @@ pub fn open(text: &str) -> Result<String, String> {
     if !saved.is_empty() {
         info.push_str(&format!(" (saved {saved})"));
     }
-    Ok(info)
+    Ok(Opened::Done(info))
 }
 
 #[cfg(test)]
@@ -145,9 +161,9 @@ mod tests {
 
     #[test]
     fn rejects_other_files() {
-        assert!(open("{\"format\":\"x\"}").unwrap_err().contains("not a receptorview project"));
-        assert!(open("not json").unwrap_err().starts_with("not a project file"));
+        assert!(open("{\"format\":\"x\"}").err().unwrap().contains("not a receptorview project"));
+        assert!(open("not json").err().unwrap().starts_with("not a project file"));
         let newer = format!("{{\"format\":\"{FORMAT}\",\"version\":99}}");
-        assert!(open(&newer).unwrap_err().contains("newer receptorview"));
+        assert!(open(&newer).err().unwrap().contains("newer receptorview"));
     }
 }

@@ -180,7 +180,8 @@ fn project_round_trip() {
     let text = serde_json::to_string(&p).unwrap();
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["format"], "receptorview-project");
-    assert_eq!(v["reference"], serde_json::json!({ "kind": "builtin", "id": "human" }));
+    let latest = receptorview::refs::manifest().species[0].versions[0].id.clone();
+    assert_eq!(v["reference"], serde_json::json!({ "kind": "builtin", "id": "human", "version": latest }));
     assert_eq!(v["records"][0]["alleles"], serde_json::json!({ "v": "IGHV3-23D*01" }));
     assert!(v["records"][1].get("alleles").is_none());
     assert_eq!(v["single"], serde_json::json!([0]));
@@ -195,6 +196,36 @@ fn project_round_trip() {
     assert_eq!(t.partner_of(0), None);
 
     // and through the page's entry point, which also checks the file
-    let info = receptorview::project::open(&text).unwrap();
+    let Ok(receptorview::project::Opened::Done(info)) = receptorview::project::open(&text) else { panic!("not opened") };
     assert_eq!(info, "project with 3 sequences, alleles chosen for 1 (saved 15.12.2026 10:42)");
+}
+
+#[test]
+fn input_calls_are_kept_and_compared() {
+    // the examples as an AIRR table with their own calls: V agrees (one of our tied alleles),
+    // allele differs, gene differs; we keep our calls and mark the differences
+    let first = annotated(&examples());
+    let seqs: Vec<&str> = first.records.iter().map(|r| r.0.sequence.as_str()).collect();
+    let v0 = first.results[0].v.as_ref().unwrap().call.clone();
+    let v1_gene = first.results[1].v.as_ref().unwrap().call.split('*').next().unwrap().to_string();
+    let tsv = format!(
+        "sequence_id\tsequence\tv_call\tj_call\nh\t{}\t{v0}\t\nk\t{}\t{v1_gene}*99\t\nt\t{}\tTRBV7-2*01,TRBV7-3*01\tIGHJ4*02\n",
+        seqs[0], seqs[1], seqs[2]
+    );
+    let s = annotated(&tsv);
+    let agree = |i: usize| s.results[i].input_calls.iter().map(|c| format!("{}:{}", c.segment, c.agree)).collect::<Vec<_>>().join(" ");
+    assert_eq!(agree(0), "v:same");
+    assert_eq!(agree(1), "v:allele", "{:?}", s.results[1].input_calls);
+    assert_eq!(agree(2), "v:gene j:gene");
+    // ours stay the calls; the list row carries the input's call only where it differs
+    assert_eq!(s.results[1].v.as_ref().unwrap().call, first.results[1].v.as_ref().unwrap().call);
+    let row = |i: usize| serde_json::to_value(receptorview::view::row(&s.results[i])).unwrap();
+    assert!(row(0)["v"].get("input").is_none());
+    assert_eq!(row(1)["v"]["input"], format!("{v1_gene}*99"));
+    // and the AIRR export has both
+    let (_, out) = s.export("airr", None).unwrap();
+    let lines: Vec<Vec<&str>> = out.lines().map(|l| l.split('\t').collect()).collect();
+    let col = |name: &str| lines[0].iter().position(|h| *h == name).unwrap();
+    assert_eq!(lines[3][col("input_v_call")], "TRBV7-2*01,TRBV7-3*01");
+    assert_ne!(lines[3][col("v_call")], "TRBV7-2*01,TRBV7-3*01");
 }

@@ -27,6 +27,8 @@ const SEQ_COLS: [&str; 11] = [
 const CELL_COLS: [&str; 3] = ["cell_id", "barcode", "cell"];
 const CLONE_COLS: [&str; 4] = ["clone_id", "clonotype_id", "raw_clonotype_id", "clonotype"];
 const LOCUS_COLS: [&str; 2] = ["locus", "chain"];
+/// the input's own gene calls, kept to compare with ours
+const CALL_COLS: [(&str, &str); 3] = [("input_v_call", "v_call"), ("input_d_call", "d_call"), ("input_j_call", "j_call")];
 
 /// Text from the text box: a table if the first line is a header row, else FASTA.
 pub fn parse_text(text: &str) -> Parsed {
@@ -178,7 +180,8 @@ pub fn rows_to_records(rows: &[Vec<String>], source: &str) -> Parsed {
                 c != seq_col && vals.iter().all(|v| !v.is_empty()) && vals.iter().collect::<std::collections::HashSet<_>>().len() == vals.len()
             })
         });
-    let meta_cols = [("cell_id", find(&CELL_COLS)), ("clone_id", find(&CLONE_COLS)), ("input_locus", find(&LOCUS_COLS))];
+    let mut meta_cols = vec![("cell_id", find(&CELL_COLS)), ("clone_id", find(&CLONE_COLS)), ("input_locus", find(&LOCUS_COLS))];
+    meta_cols.extend(CALL_COLS.iter().map(|(k, col)| (*k, find(&[*col]))));
 
     let records: Vec<Record> = body
         .iter()
@@ -202,6 +205,9 @@ pub fn rows_to_records(rows: &[Vec<String>], source: &str) -> Parsed {
     }
     if let Some(c) = meta_cols[1].1 {
         cols.push(format!("clones “{}”", header[c]));
+    }
+    if meta_cols[3..].iter().any(|c| c.1.is_some()) {
+        cols.push("its V/D/J calls kept for comparison".into());
     }
     let info = format!("{source}: {} rows, {}", records.len(), cols.join(", "));
     Parsed { records, info }

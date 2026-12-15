@@ -162,14 +162,60 @@ pub struct Completion {
     pub notes: Vec<String>,
 }
 
+/// A call the input already had (an AIRR file's v_call …) next to ours. We keep our calls:
+/// mutations, CDRs and numbering need our alignment to the germline.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct InputCall {
+    /// "v", "d", "j"
+    pub segment: &'static str,
+    pub input: String,
+    /// our call; empty if we found none
+    pub ours: String,
+    /// "same": the input names one of our equally good alleles; "allele": same gene, another
+    /// allele; "gene": another gene or another naming; "none": we found no gene
+    pub agree: &'static str,
+}
+
+/// Compare the input's calls (meta `input_v_call` …, comma-separated) with ours.
+pub fn input_calls(a: &Annotation) -> Vec<InputCall> {
+    let gene = |s: &str| s.split('*').next().unwrap_or(s).trim().to_string();
+    [("v", &a.v), ("d", &a.d), ("j", &a.j)]
+        .into_iter()
+        .filter_map(|(seg, hit)| {
+            let input = a.meta.get(&format!("input_{seg}_call"))?.trim().to_string();
+            if input.is_empty() {
+                return None;
+            }
+            let theirs: Vec<&str> = input.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
+            let agree = match hit {
+                None => "none",
+                Some(h) => {
+                    let ours: Vec<&str> = std::iter::once(h.call.as_str()).chain(h.ties.iter().map(String::as_str)).collect();
+                    if theirs.iter().any(|t| ours.contains(t)) {
+                        "same"
+                    } else if theirs.iter().any(|t| ours.iter().any(|o| gene(o) == gene(t))) {
+                        "allele"
+                    } else {
+                        "gene"
+                    }
+                }
+            };
+            Some(InputCall { segment: seg, input, ours: hit.as_ref().map(|h| h.call.clone()).unwrap_or_default(), agree })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Annotation {
     pub id: String,
     /// Extra columns from the input: cell_id, clone_id, sample, input_locus
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, String>,
-    /// Name of the germline reference set used
+    /// Name of the germline reference set used, with its version ("Human 20260527")
     pub reference: String,
+    /// The input's own V/D/J calls compared with ours (AIRR input)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input_calls: Vec<InputCall>,
     pub input_type: String,
     pub sequence: String,
     pub rev_comp: bool,
@@ -243,7 +289,7 @@ pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
 
 pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrides) -> Annotation {
     let (seq, kind) = clean(raw);
-    let mut out = Annotation { id: id.to_string(), reference: refs().info.name.clone(), ..Default::default() };
+    let mut out = Annotation { id: id.to_string(), reference: refs().info.label(), ..Default::default() };
     let scheme: Scheme = scheme_name.parse().unwrap_or(Scheme::IMGT);
     out.scheme = format!("{scheme:?}").to_lowercase();
     if seq.is_empty() {

@@ -4,7 +4,7 @@ use crate::annotate::{Annotation, GeneHit};
 use crate::seq::revcomp;
 use std::collections::HashMap;
 
-const AIRR_COLUMNS: [&str; 74] = [
+const AIRR_COLUMNS: [&str; 77] = [
     "sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call", "c_call", "cell_id", "clone_id",
     "sequence_alignment", "germline_alignment", "junction", "junction_aa", "junction_length", "v_cigar", "d_cigar", "j_cigar",
     "stop_codon", "vj_in_frame", "v_score", "v_identity", "d_score", "d_identity", "j_score", "j_identity",
@@ -14,7 +14,7 @@ const AIRR_COLUMNS: [&str; 74] = [
     "c_score", "c_identity", "c_sequence_start", "c_sequence_end", "c_germline_start", "c_germline_end",
     "fwr1", "fwr1_aa", "cdr1", "cdr1_aa", "fwr2", "fwr2_aa", "cdr2", "cdr2_aa", "fwr3", "fwr3_aa", "cdr3", "cdr3_aa", "fwr4", "fwr4_aa",
     "sequence_aa", "germline_reverted", "germline_reverted_aa", "completed_sequence", "completed_sequence_aa", "completion_note",
-    "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme", "germline_reference",
+    "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme", "germline_reference", "input_v_call", "input_d_call", "input_j_call",
 ];
 
 /// The first word of a sequence name: AIRR ids and FASTA headers stop at whitespace.
@@ -48,6 +48,9 @@ pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>]) -> String {
         set("sequence_id", Some(first_word(&r.id).into()));
         set("cell_id", cell_ids.get(k).cloned().flatten().or_else(|| r.meta.get("cell_id").cloned()));
         set("clone_id", r.meta.get("clone_id").cloned());
+        for k in ["input_v_call", "input_d_call", "input_j_call"] {
+            set(k, r.meta.get(k).cloned());
+        }
         set("sequence", Some(if nt && r.rev_comp { String::from_utf8(revcomp(r.sequence.as_bytes())).unwrap() } else { r.sequence.clone() }));
         set("rev_comp", Some(tf(Some(r.rev_comp))));
         set("productive", Some(tf(r.productive)));

@@ -137,10 +137,14 @@ pub fn project(saved: &str) -> String {
 }
 
 /// Open a project file. Returns `{n, info, scheme, reference}` (the germline set's summary);
-/// annotate with `annotate_range` afterwards.
+/// annotate with `annotate_range` afterwards. If its germline version must be fetched first,
+/// returns `{need, id, version}` as `use_version` does: load it, then open the file again.
 #[wasm_bindgen]
 pub fn open_project(text: &str) -> Result<String, JsError> {
-    let info = project::open(text).map_err(|e| JsError::new(&e))?;
+    let info = match project::open(text).map_err(|e| JsError::new(&e))? {
+        project::Opened::Done(info) => info,
+        project::Opened::Need { id, version } => return need(&id, &version),
+    };
     let (n, scheme) = session::with(|s| (s.records.len(), s.scheme.clone()));
     let reference: serde_json::Value = serde_json::from_str(&reference_summary()).unwrap_or_default();
     Ok(json(&serde_json::json!({ "n": n, "info": info, "scheme": scheme, "reference": reference })))
@@ -160,7 +164,11 @@ fn summary(r: &refs::Refs) -> String {
     for a in &r.alleles {
         *m.entry(a.locus.clone()).or_default().entry(format!("{:?}", a.segment)).or_default() += 1;
     }
-    let builtins: Vec<_> = refs::BUILTINS.iter().map(|b| serde_json::json!({ "id": b.0, "name": b.1 })).collect();
+    let builtins: Vec<_> = refs::manifest()
+        .species
+        .iter()
+        .map(|s| serde_json::json!({ "id": s.id, "name": s.name, "versions": s.versions.iter().map(|v| serde_json::json!({ "id": v.id, "date": v.date, "parts": v.parts.iter().filter_map(|k| refs::manifest().parts.get(k)).map(|p| format!("{} {}", p.set, p.version)).collect::<Vec<_>>() })).collect::<Vec<_>>() }))
+        .collect();
     serde_json::json!({ "info": r.info, "counts": m, "builtins": builtins }).to_string()
 }
 
@@ -173,7 +181,32 @@ pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
     Ok(reference_summary())
 }
 
-/// Switch to a built-in reference set (`human`, `mouse_c57bl6`, `mouse_balbc`).
+/// Switch to a version of a built-in set. Returns the summary, or `{need: [{file, sha256}]}`
+/// when its parts must be fetched first and passed to `load_version`.
+#[wasm_bindgen]
+pub fn use_version(id: &str, version: &str) -> Result<String, JsError> {
+    if refs::use_version(id, version).map_err(|e| JsError::new(&e))? {
+        return Ok(reference_summary());
+    }
+    Ok(need(id, version)?)
+}
+
+fn need(id: &str, version: &str) -> Result<String, JsError> {
+    let files = refs::version_files(id, version).map_err(|e| JsError::new(&e))?;
+    let files: Vec<_> = files.into_iter().map(|(f, h)| serde_json::json!({ "file": f, "sha256": h })).collect();
+    Ok(json(&serde_json::json!({ "need": files, "id": id, "version": version })))
+}
+
+/// Build an older version from its parts' texts (a JSON array, in `need` order) and use it.
+#[wasm_bindgen]
+pub fn load_version(id: &str, version: &str, texts: &str) -> Result<String, JsError> {
+    let texts: Vec<String> = serde_json::from_str(texts).map_err(|e| JsError::new(&e.to_string()))?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    refs::load_version(id, version, &texts).map_err(|e| JsError::new(&e))?;
+    Ok(reference_summary())
+}
+
+/// Switch to the latest version of a built-in reference set (`human`, `mouse_c57bl6`, `mouse_balbc`).
 #[wasm_bindgen]
 pub fn use_builtin(id: &str) -> Result<String, JsError> {
     if !refs::use_builtin(id) {

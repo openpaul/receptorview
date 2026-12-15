@@ -19,6 +19,9 @@ pub fn is_heavy_like(locus: Option<&str>) -> bool {
 pub struct Call {
     pub call: String,
     pub forced: bool,
+    /// the input's own call, when it differs from ours
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 /// One row of the results table (and what the pairs view needs).
@@ -41,8 +44,9 @@ pub struct Row {
     pub completed: Option<String>,
 }
 
-fn call(h: &Option<GeneHit>) -> Option<Call> {
-    h.as_ref().map(|h| Call { call: h.call.clone(), forced: h.forced })
+fn call(r: &Annotation, seg: &str, h: &Option<GeneHit>) -> Option<Call> {
+    let input = r.input_calls.iter().find(|c| c.segment == seg && c.agree != "same").map(|c| c.input.clone());
+    h.as_ref().map(|h| Call { call: h.call.clone(), forced: h.forced, input })
 }
 
 pub fn row(r: &Annotation) -> Row {
@@ -51,9 +55,9 @@ pub fn row(r: &Annotation) -> Row {
         cell_id: r.meta.get("cell_id").cloned(),
         clone_id: r.meta.get("clone_id").cloned(),
         locus: r.locus.clone().or(r.chain.clone()),
-        v: call(&r.v),
-        d: call(&r.d),
-        j: call(&r.j),
+        v: call(r, "v", &r.v),
+        d: call(r, "d", &r.d),
+        j: call(r, "j", &r.j),
         c_call: r.c.as_ref().map(|c| c.call.clone()),
         isotype: r.isotype.clone(),
         cdr3_aa: r.cdr3_aa.clone(),
@@ -653,5 +657,5 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
 pub fn reference_loci() -> (Vec<String>, String) {
     let r = crate::refs::refs();
     let loci: BTreeMap<&str, ()> = r.alleles.iter().map(|a| (a.locus.as_str(), ())).collect();
-    (loci.keys().map(|s| s.to_string()).collect(), r.info.name.clone())
+    (loci.keys().map(|s| s.to_string()).collect(), r.info.label())
 }

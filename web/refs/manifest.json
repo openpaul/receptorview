@@ -1,0 +1,699 @@
+{
+ "parts": {
+  "ensembl/human_c.116": {
+   "source": "Ensembl",
+   "set": "homo_sapiens constant genes",
+   "version": "116",
+   "date": "",
+   "url": "https://rest.ensembl.org",
+   "file": "parts/ensembl/human_c.116.tsv",
+   "sha256": "0bc9ab289c9f162a53daa9151e4b3c3ec6d3d97db414ea2809f0a890261f8b66",
+   "alleles": 11
+  },
+  "ensembl/mouse_c.116": {
+   "source": "Ensembl",
+   "set": "mus_musculus constant genes",
+   "version": "116",
+   "date": "",
+   "url": "https://rest.ensembl.org",
+   "file": "parts/ensembl/mouse_c.116.tsv",
+   "sha256": "3e3db8f8530e6ac319ae423b5af85c640866506086ce67b1d7871ef1168d32d7",
+   "alleles": 12
+  },
+  "ki_tcr/20261215": {
+   "version": "20261215",
+   "date": "2026-12-15",
+   "source": "KI TCR",
+   "set": "human TRA/TRB/TRG/TRD",
+   "url": "https://gkhlab.gitlab.io/tcr/sequences/",
+   "file": "parts/ki_tcr/20261215.tsv",
+   "sha256": "e1503e6183936ea792d892e011e5d6b05c04b0ad77a8e403538b41285cb06d37",
+   "alleles": 410
+  },
+  "ogrdb/G00003.1": {
+   "source": "OGRDB",
+   "set": "BALB/c IGH",
+   "ref": "OGRDB:BALB/c IGH.1",
+   "version": "1",
+   "date": "2022-02-28",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00003/1",
+   "file": "parts/ogrdb/G00003.1.tsv",
+   "sha256": "1c89c26377b43c33da0dc695b87517cca01f2088ea2b8fdf6f5801df8305e0dd",
+   "alleles": 164
+  },
+  "ogrdb/G00003.2": {
+   "source": "OGRDB",
+   "set": "BALB/c IGH",
+   "ref": "OGRDB:BALB/c IGH.2",
+   "version": "2",
+   "date": "2022-06-02",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00003/2",
+   "file": "parts/ogrdb/G00003.2.tsv",
+   "sha256": "89d1b099c4d5ab49a81417594158d0a9a59446d1c17032b48c26e987b39e5a1b",
+   "alleles": 164
+  },
+  "ogrdb/G00003.3": {
+   "source": "OGRDB",
+   "set": "BALB/c IGH",
+   "ref": "OGRDB:BALB/c IGH.3",
+   "version": "3",
+   "date": "2022-06-02",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00003/3",
+   "file": "parts/ogrdb/G00003.3.tsv",
+   "sha256": "f76bc2c2f02cf979366a95e1b8e9918fd8ce31e22bbe4c3ba5a7f50fbb4f010e",
+   "alleles": 178
+  },
+  "ogrdb/G00004.1": {
+   "source": "OGRDB",
+   "set": "C57BL/6 IGH",
+   "ref": "OGRDB:C57BL/6 IGH.1",
+   "version": "1",
+   "date": "2022-03-08",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00004/1",
+   "file": "parts/ogrdb/G00004.1.tsv",
+   "sha256": "121edc804a867d0ce14d36958871f2d807ff13a7dad28b0273cde6e58576ddbf",
+   "alleles": 102
+  },
+  "ogrdb/G00004.2": {
+   "source": "OGRDB",
+   "set": "C57BL/6 IGHV",
+   "ref": "OGRDB:C57BL/6 IGHV.2",
+   "version": "2",
+   "date": "2022-03-08",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00004/2",
+   "file": "parts/ogrdb/G00004.2.tsv",
+   "sha256": "a5201137ad496cf8fbd300008d6a8527e241ab2e61562f22a327fd6e97c407af",
+   "alleles": 102
+  },
+  "ogrdb/G00004.3": {
+   "source": "OGRDB",
+   "set": "C57BL/6 IGH",
+   "ref": "OGRDB:C57BL/6 IGH.3",
+   "version": "3",
+   "date": "2022-06-02",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00004/3",
+   "file": "parts/ogrdb/G00004.3.tsv",
+   "sha256": "bce16eece3d8f5523bc9529b1ac085eaca2d35aea584db62436531a2a5506c09",
+   "alleles": 114
+  },
+  "ogrdb/G00004.4": {
+   "source": "OGRDB",
+   "set": "C57BL/6 IGH",
+   "ref": "OGRDB:C57BL/6 IGH.4",
+   "version": "4",
+   "date": "2024-10-12",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00004/4",
+   "file": "parts/ogrdb/G00004.4.tsv",
+   "sha256": "ce6229aa390f6f55d03a71be16720b2e0d1f4892f9420b8d3eac127af038275e",
+   "alleles": 114
+  },
+  "ogrdb/G00004.5": {
+   "source": "OGRDB",
+   "set": "C57BL/6 IGH",
+   "ref": "OGRDB:C57BL/6 IGH.5",
+   "version": "5",
+   "date": "2024-10-15",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00004/5",
+   "file": "parts/ogrdb/G00004.5.tsv",
+   "sha256": "dcf9eee3e84925c0b5fa88d4c6d1168c4e82e9ada0475751129e891fef9b4a72",
+   "alleles": 114
+  },
+  "ogrdb/G00010.1": {
+   "source": "OGRDB",
+   "set": "BALB/cByJ IGLV",
+   "ref": "OGRDB:BALB/cByJ IGLV.1",
+   "version": "1",
+   "date": "2022-05-03",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00010/1",
+   "file": "parts/ogrdb/G00010.1.tsv",
+   "sha256": "7dc049159f3c342c1a1909e2d53f0466d94fbd8bf2241461b3154247ae34a8eb",
+   "alleles": 3
+  },
+  "ogrdb/G00010.2": {
+   "source": "OGRDB",
+   "set": "BALB/c/ByJ IGLV",
+   "ref": "OGRDB:BALB/c/ByJ IGLV.2",
+   "version": "2",
+   "date": "2024-04-20",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00010/2",
+   "file": "parts/ogrdb/G00010.2.tsv",
+   "sha256": "f7f9e614a99fd9ea19b35e441d0d1d6f4caaa3f395038b3d4af4b404e144a1ef",
+   "alleles": 3
+  },
+  "ogrdb/G00012.1": {
+   "source": "OGRDB",
+   "set": "C57BL/6J IGLV",
+   "ref": "OGRDB:C57BL/6J IGLV.1",
+   "version": "1",
+   "date": "2022-05-03",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00012/1",
+   "file": "parts/ogrdb/G00012.1.tsv",
+   "sha256": "fb8b904c8ef8e4c3f9aad9279c216518319a8bc9113ea765011a3a04e173f21d",
+   "alleles": 3
+  },
+  "ogrdb/G00029.1": {
+   "source": "OGRDB",
+   "set": "BALB/c/ByJ IGKV",
+   "ref": "OGRDB:BALB/c/ByJ IGKV.1",
+   "version": "1",
+   "date": "2022-05-03",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00029/1",
+   "file": "parts/ogrdb/G00029.1.tsv",
+   "sha256": "25a5c62fe9a70ab95f462d74abe064d8f2f7f8aaf3768f4b4731fda0350bd98f",
+   "alleles": 98
+  },
+  "ogrdb/G00031.1": {
+   "source": "OGRDB",
+   "set": "C57BL/6J IGKV",
+   "ref": "OGRDB:C57BL/6J IGKV.1",
+   "version": "1",
+   "date": "2022-05-03",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00031/1",
+   "file": "parts/ogrdb/G00031.1.tsv",
+   "sha256": "158467b5bfc912b3d0257a34dbeec3b7c3f8ad6e2c1e5e5aac67b1e01eb274be",
+   "alleles": 91
+  },
+  "ogrdb/G00054.1": {
+   "source": "OGRDB",
+   "set": "IGKJ (all strains)",
+   "ref": "OGRDB:IGKJ (all strains).1",
+   "version": "1",
+   "date": "2022-05-31",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00054/1",
+   "file": "parts/ogrdb/G00054.1.tsv",
+   "sha256": "02aef56a2223008270542eeb8b2039560556cbcdf367375bfcb1531e11a9577c",
+   "alleles": 11
+  },
+  "ogrdb/G00055.1": {
+   "source": "OGRDB",
+   "set": "IGLJ (all strains)",
+   "ref": "OGRDB:IGLJ (all strains).1",
+   "version": "1",
+   "date": "2022-05-31",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/G00055/1",
+   "file": "parts/ogrdb/G00055.1.tsv",
+   "sha256": "105ffe69b7ffecb5eceacaa9cb081794078ffaca9e1bea9a19d4a3095d6ca463",
+   "alleles": 7
+  },
+  "ogrdb/G00060.1": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.1",
+   "version": "1",
+   "date": "2023-07-10",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/1",
+   "file": "parts/ogrdb/G00060.1.tsv",
+   "sha256": "86b13b39647a962acfe280f8b40fe7be556f18b544064274cbb849d910ced330",
+   "alleles": 212
+  },
+  "ogrdb/G00060.10": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.10",
+   "version": "10",
+   "date": "2026-05-27",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/10",
+   "file": "parts/ogrdb/G00060.10.tsv",
+   "sha256": "00f8343b4955fdbefe1dcbc05abca77116f56a31e1d002fd888aacb545dcb1ed",
+   "alleles": 249
+  },
+  "ogrdb/G00060.2": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.2",
+   "version": "2",
+   "date": "2023-07-11",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/2",
+   "file": "parts/ogrdb/G00060.2.tsv",
+   "sha256": "48f9b8d1dbb4f00a94d3f0386a781e0aaa5dc4f81f2756b8b2c0656ff3a24ab3",
+   "alleles": 209
+  },
+  "ogrdb/G00060.3": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.3",
+   "version": "3",
+   "date": "2023-07-26",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/3",
+   "file": "parts/ogrdb/G00060.3.tsv",
+   "sha256": "033d1a2036f54a5d9fec77f8d3de5ce911bab5d085d18b5603ddd9a517c450db",
+   "alleles": 209
+  },
+  "ogrdb/G00060.4": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.4",
+   "version": "4",
+   "date": "2023-08-15",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/4",
+   "file": "parts/ogrdb/G00060.4.tsv",
+   "sha256": "92bbdb475a6439394c33a4aae384895b46e702fd16e90d96e0bc16febec6ede0",
+   "alleles": 243
+  },
+  "ogrdb/G00060.5": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.5",
+   "version": "5",
+   "date": "2023-08-16",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/5",
+   "file": "parts/ogrdb/G00060.5.tsv",
+   "sha256": "c659bdc8034bd4f16fe37824c285e2a6e5e26069ce20530edb28814afeebb835",
+   "alleles": 245
+  },
+  "ogrdb/G00060.6": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.6",
+   "version": "6",
+   "date": "2023-08-20",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/6",
+   "file": "parts/ogrdb/G00060.6.tsv",
+   "sha256": "2e8959e2c4b84345f2f47e7a822ae606b44c5c2c66c74512a22bc60df76575d5",
+   "alleles": 246
+  },
+  "ogrdb/G00060.7": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.7",
+   "version": "7",
+   "date": "2023-08-22",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/7",
+   "file": "parts/ogrdb/G00060.7.tsv",
+   "sha256": "29a0bf2fdb109dd2230fa9271fe3e02d0c66a0cb322132fd06185a7ea1ff44ca",
+   "alleles": 245
+  },
+  "ogrdb/G00060.8": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.8",
+   "version": "8",
+   "date": "2024-01-11",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/8",
+   "file": "parts/ogrdb/G00060.8.tsv",
+   "sha256": "6e53bc4cd5fed8679043dfa4f1fe1fa3ed1437bd2592dcbb0deffddeb9c6a2b3",
+   "alleles": 245
+  },
+  "ogrdb/G00060.9": {
+   "source": "OGRDB",
+   "set": "IGH_VDJ",
+   "ref": "OGRDB:IGH_VDJ.9",
+   "version": "9",
+   "date": "2024-10-12",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGH_VDJ/9",
+   "file": "parts/ogrdb/G00060.9.tsv",
+   "sha256": "ac415d9289d98179892b481a860b06ab1a1daa35c4f039b7704f42d3814fa18d",
+   "alleles": 245
+  },
+  "ogrdb/G00061.1": {
+   "source": "OGRDB",
+   "set": "IGKappa_VJ",
+   "ref": "OGRDB:IGKappa_VJ.1",
+   "version": "1",
+   "date": "2023-07-10",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGKappa_VJ/1",
+   "file": "parts/ogrdb/G00061.1.tsv",
+   "sha256": "39a2c96fa4c3c7226e655e2e15acf408a9187c0c154e17396abe6c02f18d927f",
+   "alleles": 76
+  },
+  "ogrdb/G00061.2": {
+   "source": "OGRDB",
+   "set": "IGKappa_VJ",
+   "ref": "OGRDB:IGKappa_VJ.2",
+   "version": "2",
+   "date": "2023-07-18",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGKappa_VJ/2",
+   "file": "parts/ogrdb/G00061.2.tsv",
+   "sha256": "9ce2d8507fb424a7d84a049528f7e602d23fe1e2377331e092e7b233f5332486",
+   "alleles": 76
+  },
+  "ogrdb/G00061.3": {
+   "source": "OGRDB",
+   "set": "IGKappa_VJ",
+   "ref": "OGRDB:IGKappa_VJ.3",
+   "version": "3",
+   "date": "2024-01-11",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGKappa_VJ/3",
+   "file": "parts/ogrdb/G00061.3.tsv",
+   "sha256": "1fc73d7a254d23cc6ef6d415e302bb62d7d5b8aa967fd000e4eb59bcbfac837f",
+   "alleles": 76
+  },
+  "ogrdb/G00061.4": {
+   "source": "OGRDB",
+   "set": "IGKappa_VJ",
+   "ref": "OGRDB:IGKappa_VJ.4",
+   "version": "4",
+   "date": "2024-10-12",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGKappa_VJ/4",
+   "file": "parts/ogrdb/G00061.4.tsv",
+   "sha256": "ddc531190fcd75dbe1f12b2951983b4a105c3d94f42912940c31a061b20c61ec",
+   "alleles": 76
+  },
+  "ogrdb/G00061.5": {
+   "source": "OGRDB",
+   "set": "IGKappa_VJ",
+   "ref": "OGRDB:IGKappa_VJ.5",
+   "version": "5",
+   "date": "2026-05-27",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGKappa_VJ/5",
+   "file": "parts/ogrdb/G00061.5.tsv",
+   "sha256": "7de8b5e161e4dc521fc6f5318029dd95251734ffec3c9a8a55d67ac2af7d2d9c",
+   "alleles": 89
+  },
+  "ogrdb/G00062.1": {
+   "source": "OGRDB",
+   "set": "IGLambda_VJ",
+   "ref": "OGRDB:IGLambda_VJ.1",
+   "version": "1",
+   "date": "2023-07-10",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGLambda_VJ/1",
+   "file": "parts/ogrdb/G00062.1.tsv",
+   "sha256": "04e7986ff803f83ae3d4e77cdd38aa97819781c84901d0ade3fb8396ab8892fd",
+   "alleles": 90
+  },
+  "ogrdb/G00062.2": {
+   "source": "OGRDB",
+   "set": "IGLambda_VJ",
+   "ref": "OGRDB:IGLambda_VJ.2",
+   "version": "2",
+   "date": "2024-01-11",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGLambda_VJ/2",
+   "file": "parts/ogrdb/G00062.2.tsv",
+   "sha256": "f5c9f8b0b7cd87e8eeed1112f6da8c148a0e19c04445030f1705f61844b25672",
+   "alleles": 90
+  },
+  "ogrdb/G00062.3": {
+   "source": "OGRDB",
+   "set": "IGLambda_VJ",
+   "ref": "OGRDB:IGLambda_VJ.3",
+   "version": "3",
+   "date": "2024-10-12",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGLambda_VJ/3",
+   "file": "parts/ogrdb/G00062.3.tsv",
+   "sha256": "6c6ed439335db0ace952dee2c273194b18639470d82f92b05b4d1479b83d1c7f",
+   "alleles": 90
+  },
+  "ogrdb/G00062.4": {
+   "source": "OGRDB",
+   "set": "IGLambda_VJ",
+   "ref": "OGRDB:IGLambda_VJ.4",
+   "version": "4",
+   "date": "2026-05-27",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGLambda_VJ/4",
+   "file": "parts/ogrdb/G00062.4.tsv",
+   "sha256": "8a58e98f5d7a9437b76c9cdca480e45d2dc9e33ccb629d6065a4be5e526270b8",
+   "alleles": 98
+  },
+  "ogrdb/G00090.1": {
+   "source": "OGRDB",
+   "set": "IGHC",
+   "ref": "OGRDB:IGHC.1",
+   "version": "1",
+   "date": "2026-01-01",
+   "url": "https://ogrdb.airr-community.org/api/germline/set/Homo%20sapiens/IGHC/1",
+   "file": "parts/ogrdb/G00090.1.tsv",
+   "sha256": "af9ecf7a6a61cb34a3b0f65776b85b1b37ffe6b3b3e52d841e87a913161c6173",
+   "alleles": 47
+  }
+ },
+ "species": [
+  {
+   "id": "human",
+   "name": "Human",
+   "species": "Homo sapiens",
+   "sources": "IG V/D/J/IGHC: OGRDB / AIRR-C (CC BY 4.0); TR V/D/J: KI TCR database (Corcoran et al. 2023); IGKC/IGLC/TR C: Ensembl GRCh38",
+   "versions": [
+    {
+     "id": "20260527",
+     "date": "2026-05-27",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.10",
+      "ogrdb/G00061.5",
+      "ogrdb/G00062.4",
+      "ogrdb/G00090.1"
+     ]
+    },
+    {
+     "id": "20260101",
+     "date": "2026-01-01",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.9",
+      "ogrdb/G00061.4",
+      "ogrdb/G00062.3",
+      "ogrdb/G00090.1"
+     ]
+    },
+    {
+     "id": "20241012",
+     "date": "2024-10-12",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.9",
+      "ogrdb/G00061.4",
+      "ogrdb/G00062.3"
+     ]
+    },
+    {
+     "id": "20240111",
+     "date": "2024-01-11",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.8",
+      "ogrdb/G00061.3",
+      "ogrdb/G00062.2"
+     ]
+    },
+    {
+     "id": "20230822",
+     "date": "2023-08-22",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.7",
+      "ogrdb/G00061.2",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230820",
+     "date": "2023-08-20",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.6",
+      "ogrdb/G00061.2",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230816",
+     "date": "2023-08-16",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.5",
+      "ogrdb/G00061.2",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230815",
+     "date": "2023-08-15",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.4",
+      "ogrdb/G00061.2",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230726",
+     "date": "2023-07-26",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.3",
+      "ogrdb/G00061.2",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230718",
+     "date": "2023-07-18",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.2",
+      "ogrdb/G00061.2",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230711",
+     "date": "2023-07-11",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.2",
+      "ogrdb/G00061.1",
+      "ogrdb/G00062.1"
+     ]
+    },
+    {
+     "id": "20230710",
+     "date": "2023-07-10",
+     "parts": [
+      "ensembl/human_c.116",
+      "ki_tcr/20261215",
+      "ogrdb/G00060.1",
+      "ogrdb/G00061.1",
+      "ogrdb/G00062.1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mouse_c57bl6",
+   "name": "Mouse C57BL/6 (antibodies only)",
+   "species": "Mus musculus C57BL/6",
+   "sources": "IG V/D/J: OGRDB / AIRR-C mouse sets (CC BY 4.0), OGRDB allele labels; C genes: Ensembl GRCm39 (C57BL/6J). No TCR genes.",
+   "versions": [
+    {
+     "id": "20241015",
+     "date": "2024-10-15",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00004.5",
+      "ogrdb/G00031.1",
+      "ogrdb/G00012.1",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20241012",
+     "date": "2024-10-12",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00004.4",
+      "ogrdb/G00031.1",
+      "ogrdb/G00012.1",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20220602",
+     "date": "2022-06-02",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00004.3",
+      "ogrdb/G00031.1",
+      "ogrdb/G00012.1",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20220531",
+     "date": "2022-05-31",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00004.2",
+      "ogrdb/G00031.1",
+      "ogrdb/G00012.1",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20220503",
+     "date": "2022-05-03",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00004.2",
+      "ogrdb/G00031.1",
+      "ogrdb/G00012.1"
+     ]
+    },
+    {
+     "id": "20220308",
+     "date": "2022-03-08",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00004.2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mouse_balbc",
+   "name": "Mouse BALB/c (antibodies only)",
+   "species": "Mus musculus BALB/c",
+   "sources": "IG V/D/J: OGRDB / AIRR-C mouse sets (CC BY 4.0), OGRDB allele labels; C genes: Ensembl GRCm39 (C57BL/6J). No TCR genes.",
+   "versions": [
+    {
+     "id": "20240420",
+     "date": "2024-04-20",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00003.3",
+      "ogrdb/G00029.1",
+      "ogrdb/G00010.2",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20220602",
+     "date": "2022-06-02",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00003.3",
+      "ogrdb/G00029.1",
+      "ogrdb/G00010.1",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20220531",
+     "date": "2022-05-31",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00003.1",
+      "ogrdb/G00029.1",
+      "ogrdb/G00010.1",
+      "ogrdb/G00054.1",
+      "ogrdb/G00055.1"
+     ]
+    },
+    {
+     "id": "20220503",
+     "date": "2022-05-03",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00003.1",
+      "ogrdb/G00029.1",
+      "ogrdb/G00010.1"
+     ]
+    },
+    {
+     "id": "20220228",
+     "date": "2022-02-28",
+     "parts": [
+      "ensembl/mouse_c.116",
+      "ogrdb/G00003.1"
+     ]
+    }
+   ]
+  }
+ ]
+}

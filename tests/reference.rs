@@ -44,7 +44,7 @@ fn custom_fasta_reference_swaps_in_and_out() {
 
     set_reference(None);
     let a = annotate_record("x", &read, "imgt");
-    assert_eq!(a.reference, "Human");
+    assert!(a.reference.starts_with("Human 20"), "{}", a.reference);
     assert!(a.v.as_ref().unwrap().alternatives.len() > 1);
 
     // built-in mouse sets: synthetic heavy (with IgG constant) and kappa chains per strain
@@ -90,4 +90,52 @@ fn custom_fasta_reference_swaps_in_and_out() {
     assert!(!use_builtin("rat"));
     assert!(use_builtin("human"));
     assert_eq!(refs().info.id, "human");
+    versions_from_parts();
+}
+
+/// Versions; called from the test above (the reference is global), ends on the latest human set.
+fn versions_from_parts() {
+    use receptorview::refs::{assemble, load_version, manifest, use_version, version_files, BUILTINS};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/refs");
+    let read = |id: &str, v: &str| -> Vec<String> {
+        version_files(id, v).unwrap().iter().map(|(f, _)| std::fs::read_to_string(dir.join(f)).unwrap()).collect()
+    };
+    // the latest version of every species, rebuilt from its parts, is the built-in data
+    for sp in &manifest().species {
+        let texts = read(&sp.id, &sp.versions[0].id);
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let built = BUILTINS.iter().find(|b| b.0 == sp.id).unwrap().1;
+        assert!(assemble(&texts) == built, "{} {}", sp.id, sp.versions[0].id);
+    }
+    let human = &manifest().species.iter().find(|s| s.id == "human").unwrap().versions;
+    assert!(human.len() > 1);
+    let old = &human[1].id;
+    assert_eq!(use_version("human", old), Ok(false)); // not loaded yet
+    assert!(use_version("human", "19990101").is_err());
+    let texts = read("human", old);
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    assert!(load_version("human", old, &texts[1..]).is_err());
+    load_version("human", old, &texts).unwrap();
+    assert_eq!(&refs().info.version, old);
+    assert!(!refs().info.latest);
+    assert!(refs().info.parts.iter().any(|p| p.source == "OGRDB" && p.set == "IGH_VDJ"));
+    let get = |n: &str| String::from_utf8(builtin().alleles.iter().find(|a| a.name == n).unwrap().seq.clone()).unwrap();
+    let read_seq = format!("{}GGGGAAA{}", get("IGHV3-23*01"), get("IGHJ4*02"));
+    assert_eq!(annotate_record("x", &read_seq, "imgt").reference, format!("Human {old}"));
+
+    // a project saved with that version asks for its files once the set is switched away …
+    let mut sess = receptorview::session::Session { scheme: "imgt".into(), ..Default::default() };
+    sess.set_input(receptorview::input::parse_text(&format!(">x\n{read_seq}\n")));
+    let saved = serde_json::to_string(&sess.to_project("")).unwrap();
+    assert!(saved.contains(&format!("\"version\":\"{old}\"")));
+    assert!(use_builtin("mouse_balbc"));
+    // … no: it was loaded before, so it is switched to directly
+    assert!(matches!(receptorview::project::open(&saved), Ok(receptorview::project::Opened::Done(_))));
+    assert_eq!(&refs().info.version, old);
+    // an older mouse version that was never loaded must be fetched
+    let mouse = &manifest().species.iter().find(|s| s.id == "mouse_balbc").unwrap().versions;
+    let p = saved.replace(&format!("\"id\":\"human\",\"version\":\"{old}\""), &format!("\"id\":\"mouse_balbc\",\"version\":\"{}\"", mouse[1].id));
+    assert!(matches!(receptorview::project::open(&p), Ok(receptorview::project::Opened::Need { .. })));
+    assert!(use_builtin("human"));
+    assert!(refs().info.latest);
 }

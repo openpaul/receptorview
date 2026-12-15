@@ -1,9 +1,11 @@
-//! Embedded germline references: human, mouse C57BL/6 and BALB/c (see scripts/fetch_refs.py).
+//! Germline references: human, mouse C57BL/6 and BALB/c, in versions (see scripts/fetch_refs.py).
+//! The latest version of each species is built in; older ones are assembled from the parts
+//! the page fetches (`web/refs/parts/…`), as `web/refs/manifest.json` lists them.
 
 use crate::seq::translate;
 use std::collections::HashMap;
 use serde::Serialize;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Segment {
@@ -48,46 +50,159 @@ pub struct RefInfo {
     pub builtin: bool,
     /// Custom FASTA entries that could not be assigned a locus and segment
     pub skipped: Vec<String>,
+    /// built-in sets: the version (YYYYMMDD), whether it is the latest, and its parts
+    pub version: String,
+    pub latest: bool,
+    pub parts: Vec<Part>,
+}
+
+impl RefInfo {
+    /// The name with the version, as results and exports record it: "Human 20260527".
+    pub fn label(&self) -> String {
+        if self.version.is_empty() { self.name.clone() } else { format!("{} {}", self.name, self.version) }
+    }
+}
+
+/// One source of a built-in version: an OGRDB set release, a KI TCR download, Ensembl genes.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct Part {
+    pub source: String,
+    pub set: String,
+    /// release number, Ensembl release, or download date (YYYYMMDD) when the source has none
+    pub version: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default, rename = "ref")]
+    pub reference: Option<String>,
+    pub url: String,
+    pub file: String,
+    pub sha256: String,
+    pub alleles: usize,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct Manifest {
+    pub parts: std::collections::BTreeMap<String, Part>,
+    pub species: Vec<SpeciesEntry>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct SpeciesEntry {
+    pub id: String,
+    pub name: String,
+    pub species: String,
+    pub sources: String,
+    /// newest first
+    pub versions: Vec<VersionEntry>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, Serialize)]
+pub struct VersionEntry {
+    pub id: String,
+    pub date: String,
+    pub parts: Vec<String>,
+}
+
+pub fn manifest() -> &'static Manifest {
+    static M: OnceLock<Manifest> = OnceLock::new();
+    M.get_or_init(|| serde_json::from_str(include_str!("../web/refs/manifest.json")).expect("web/refs/manifest.json"))
+}
+
+fn species_entry(id: &str) -> Option<&'static SpeciesEntry> {
+    manifest().species.iter().find(|s| s.id == id)
+}
+
+fn info_for(sp: &SpeciesEntry, v: &VersionEntry) -> RefInfo {
+    RefInfo {
+        id: sp.id.clone(),
+        name: sp.name.clone(),
+        species: sp.species.clone(),
+        sources: sp.sources.clone(),
+        builtin: true,
+        skipped: Vec::new(),
+        version: v.id.clone(),
+        latest: sp.versions.first().map(|f| f.id == v.id).unwrap_or(false),
+        parts: v.parts.iter().filter_map(|k| manifest().parts.get(k).cloned()).collect(),
+    }
 }
 
 pub const K: usize = 10;
 
-/// Built-in sets: id, display name, species, sources, data (see scripts/fetch_refs.py).
-const MOUSE_SOURCES: &str = "IG V/D/J: OGRDB / AIRR-C mouse sets (CC BY 4.0), OGRDB allele labels; \
-                             C genes: Ensembl GRCm39 (C57BL/6J). No TCR genes.";
-pub const BUILTINS: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        "human",
-        "Human",
-        "Homo sapiens",
-        "IG V/D/J/IGHC: OGRDB / AIRR-C (CC BY 4.0); TR V/D/J: KI TCR database (Corcoran et al. 2023); \
-         IGKC/IGLC/TR C: Ensembl GRCh38",
-        include_str!("../data/references/human.tsv"),
-    ),
-    ("mouse_c57bl6", "Mouse C57BL/6 (antibodies only)", "Mus musculus C57BL/6", MOUSE_SOURCES, include_str!("../data/references/mouse_c57bl6.tsv")),
-    ("mouse_balbc", "Mouse BALB/c (antibodies only)", "Mus musculus BALB/c", MOUSE_SOURCES, include_str!("../data/references/mouse_balbc.tsv")),
+/// The latest version of each species, built in (written by scripts/fetch_refs.py).
+pub const BUILTINS: [(&str, &str); 3] = [
+    ("human", include_str!("../data/references/human.tsv")),
+    ("mouse_c57bl6", include_str!("../data/references/mouse_c57bl6.tsv")),
+    ("mouse_balbc", include_str!("../data/references/mouse_balbc.tsv")),
 ];
 static LOADED: [OnceLock<Refs>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
 /// A reference set replacing the default (human) one. Custom sets are leaked: swaps are rare
 /// and an annotation may still hold `&'static` alleles of the previous set.
 static CURRENT: RwLock<Option<&'static Refs>> = RwLock::new(None);
+/// Older versions loaded so far, by (species, version); leaked like custom sets.
+static OLDER: Mutex<Vec<(String, String, &'static Refs)>> = Mutex::new(Vec::new());
 
-/// A built-in set by id, parsed on first use.
+/// The latest version of a built-in species, parsed on first use.
 pub fn builtin_set(id: &str) -> Option<&'static Refs> {
     let k = BUILTINS.iter().position(|b| b.0 == id)?;
-    let (id, name, species, sources, data) = BUILTINS[k];
+    let sp = species_entry(id)?;
     Some(LOADED[k].get_or_init(|| {
-        let mut r = Refs::parse(data);
-        r.info = RefInfo {
-            id: id.into(),
-            name: name.into(),
-            species: species.into(),
-            sources: sources.into(),
-            builtin: true,
-            skipped: Vec::new(),
-        };
+        let mut r = Refs::parse(BUILTINS[k].1);
+        r.info = info_for(sp, &sp.versions[0]);
         r
     }))
+}
+
+/// A version of a species: `Ok(Some)` when available now (the latest, or loaded before),
+/// `Ok(None)` when its parts must be fetched first (see `version_files`, `load_version`).
+pub fn version_set(id: &str, version: &str) -> Result<Option<&'static Refs>, String> {
+    let sp = species_entry(id).ok_or_else(|| format!("unknown germline set {id}"))?;
+    if !sp.versions.iter().any(|v| v.id == version) {
+        return Err(format!("{} has no version {version}", sp.name));
+    }
+    if sp.versions[0].id == version {
+        return Ok(builtin_set(id));
+    }
+    Ok(OLDER.lock().ok().and_then(|o| o.iter().find(|x| x.0 == id && x.1 == version).map(|x| x.2)))
+}
+
+/// The files (under web/refs/) and their SHA-256 a version is built from.
+pub fn version_files(id: &str, version: &str) -> Result<Vec<(String, String)>, String> {
+    let sp = species_entry(id).ok_or_else(|| format!("unknown germline set {id}"))?;
+    let v = sp.versions.iter().find(|v| v.id == version).ok_or_else(|| format!("{} has no version {version}", sp.name))?;
+    Ok(v.parts.iter().filter_map(|k| manifest().parts.get(k)).map(|p| (p.file.clone(), p.sha256.clone())).collect())
+}
+
+/// A version's rows from its parts' texts, in the manifest's order: sorted by locus, segment
+/// and allele, keeping the first of a name (as scripts/fetch_refs.py `assemble`).
+pub fn assemble(texts: &[&str]) -> String {
+    let mut rows: Vec<Vec<&str>> = texts.iter().flat_map(|t| t.lines()).filter(|l| !l.is_empty()).map(|l| l.split('\t').collect()).filter(|f: &Vec<&str>| f.len() >= 5).collect();
+    let seg = |x: &str| "VDJC".find(x).unwrap_or(4);
+    rows.sort_by(|a, b| (a[0], seg(a[1]), a[2]).cmp(&(b[0], seg(b[1]), b[2])));
+    let mut seen = std::collections::HashSet::new();
+    rows.into_iter().filter(|r| seen.insert((r[0], r[2]))).map(|r| r.join("\t") + "\n").collect()
+}
+
+/// Build an older version from its parts' texts (in `version_files` order) and switch to it.
+pub fn load_version(id: &str, version: &str, texts: &[&str]) -> Result<(), String> {
+    let sp = species_entry(id).ok_or_else(|| format!("unknown germline set {id}"))?;
+    let v = sp.versions.iter().find(|v| v.id == version).ok_or_else(|| format!("{} has no version {version}", sp.name))?;
+    if texts.len() != v.parts.len() {
+        return Err(format!("expected {} files for {} {version}, got {}", v.parts.len(), sp.name, texts.len()));
+    }
+    let mut r = Refs::parse(&assemble(texts));
+    r.info = info_for(sp, v);
+    let r: &'static Refs = Box::leak(Box::new(r));
+    if let Ok(mut o) = OLDER.lock() {
+        o.push((id.into(), version.into(), r));
+    }
+    switch(id, r);
+    Ok(())
+}
+
+fn switch(id: &str, r: &'static Refs) {
+    if let Ok(mut c) = CURRENT.write() {
+        *c = if id == "human" && r.info.latest { None } else { Some(r) };
+    }
 }
 
 /// The default (human) set.
@@ -99,13 +214,16 @@ pub fn builtin() -> &'static Refs {
 pub fn use_builtin(id: &str) -> bool {
     match builtin_set(id) {
         Some(r) => {
-            if let Ok(mut c) = CURRENT.write() {
-                *c = if id == "human" { None } else { Some(r) };
-            }
+            switch(id, r);
             true
         }
         None => false,
     }
+}
+
+/// Switch to a version of a built-in species if it is available now (see `version_set`).
+pub fn use_version(id: &str, version: &str) -> Result<bool, String> {
+    Ok(version_set(id, version)?.map(|r| switch(id, r)).is_some())
 }
 
 /// The reference set in use.
@@ -184,6 +302,9 @@ pub fn parse_custom(text: &str, name: &str) -> Result<Refs, String> {
         sources: "loaded by the user".into(),
         builtin: false,
         skipped,
+        version: String::new(),
+        latest: false,
+        parts: Vec::new(),
     };
     Ok(r)
 }
@@ -293,7 +414,7 @@ impl Refs {
         Refs {
             alleles,
             kmers,
-            info: RefInfo { id: String::new(), name: String::new(), species: String::new(), sources: String::new(), builtin: false, skipped: Vec::new() },
+            info: RefInfo { id: String::new(), name: String::new(), species: String::new(), sources: String::new(), builtin: false, skipped: Vec::new(), version: String::new(), latest: false, parts: Vec::new() },
         }
     }
 

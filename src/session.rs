@@ -51,6 +51,7 @@ impl Session {
         let (rec, ov) = &self.records[i];
         let mut a = annotate_record_with(&rec.id, &rec.sequence, &self.scheme, ov);
         a.meta = rec.meta.clone();
+        a.input_calls = crate::annotate::input_calls(&a);
         a
     }
 

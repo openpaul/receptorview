@@ -39,6 +39,13 @@ sequences never leave the page.
 - **Inputs:** FASTA or bare sequences; CSV/TSV/Excel tables (the sequence and ID
   columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
   Sanger `.ab1` traces (the instrument's base calls, no QC).
+- **Germline versions:** pick a species and a version of its germline set (latest by
+  default). Versions follow the OGRDB set releases; results and exports name the version
+  used, e.g. “Human 20260527”. The TCR genes (KI database, which publishes no versions)
+  are recorded by download date.
+- **Calls in your file:** an AIRR table's own `v_call`, `d_call` and `j_call` are kept and
+  compared with receptorview's; differences are marked ≠ and can be filtered, and the AIRR
+  export has both. receptorview's own calls are used for everything else.
 - **Projects:** your sequences, chosen alleles, pairs and settings are kept in the
   browser and come back when you reopen the page. Project → Save project file downloads
   them as one `.receptorview.json` file to open later or pass on.
@@ -101,7 +108,8 @@ is installed system-wide.
 | `web/` | Static site: `app.js` (events and HTML only), `worker.js` (runs the WASM), `structure.js` + `structure-worker.js` (3Dmol viewer, ImmuneBuilder on onnxruntime-web) |
 | `tools/` | Pinned npm packages and `vendor.mjs`, which fills `web/vendor/` (hyparquet, onnxruntime-web, 3Dmol.js) |
 | `scripts/export_models.py` | ImmuneBuilder → ONNX export (atom building inside the graph), parity-checked against PyTorch |
-| `data/references/*.tsv` | Built-in germline sets (human, mouse_c57bl6, mouse_balbc), regenerate with `python scripts/fetch_refs.py`. Columns: locus, segment, allele, functional (1/0/?), sequence; the same format loads as a custom reference |
+| `web/refs/` | Germline set versions: `manifest.json` and the parts they are built from (OGRDB releases, KI TCR downloads, Ensembl genes) |
+| `data/references/*.tsv` | Latest version of each built-in germline set (human, mouse_c57bl6, mouse_balbc), built into the app; regenerate everything with `python scripts/fetch_refs.py`. Columns: locus, segment, allele, functional (1/0/?), sequence; the same format loads as a custom reference |
 | `src/adapters.rs` | Adapter / primer / poly-A recognition in read ends |
 
 ## How it works

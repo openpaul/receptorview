@@ -144,6 +144,20 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   Isotype labels: `isotype()` in `src/annotate/complete.rs`.
 - **Adapters:** `src/adapters.rs` checks the flanks outside V…J/C on both strands (≥ 12
   matching nt, ≥ 85% identity) plus poly-A/T runs of ≥ 10.
+- **Germline versions:** `scripts/fetch_refs.py` writes `web/refs/parts/` (one file per
+  OGRDB set release, KI TCR download, Ensembl release; never changed once written),
+  `web/refs/manifest.json`, and the latest version of each species to
+  `data/references/<id>.tsv` (built in). A version is the state of a species' OGRDB sets on
+  one release date, id YYYYMMDD. Sources without versions (KI TCR) are recorded by
+  download date YYYYMMDD; an identical new download keeps the old date. Older versions of
+  TCR and constant parts are not available, so all versions share the current ones. The
+  page fetches an older version's parts, checks their SHA-256 and passes them to
+  `load_version`; `refs::assemble` must match the script's `assemble` (a test rebuilds
+  every latest version from its parts). Results and exports record "Human 20260527".
+- **Input calls:** `input.rs` keeps an AIRR table's `v_call`/`d_call`/`j_call` as meta
+  `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
+  none). Ours stay the calls; the list marks differences with ≠, and the AIRR export
+  carries `input_v_call` … next to ours.
 - **Projects:** `src/project.rs` writes the input records, chosen alleles, manual pairs,
   numbering scheme and germline set (an uploaded set as its full text) as
   `receptorview-project` JSON, version 1; annotations are recomputed on open. New fields
@@ -176,15 +190,10 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
 2. ~~Pairs as the main unit.~~ Not done: dragging an unpaired chain onto a receptor (the
    partner picker covers it).
 3. ~~Session persistence.~~
-3b. **Versioned germline sets** (raised 2026-12-15, before curation): OGRDB versions its
-   sets, but `fetch_refs.py` takes “published” and records no version. Record set id,
-   version, release date, source URL and a content hash per set; offer older versions;
-   name them in results, projects and exports. Open: how many versions to bundle vs load
-   on demand; KI TCR versioning.
-3c. **Calls already in an AIRR input** (raised 2026-12-15): today `input.rs` drops the
-   input's `v_call`/`d_call`/`j_call` and re-annotates. For curation they should be kept
-   as the input's calls and compared with ours. Policy (which wins by default) is the
-   user's decision.
+3b. ~~Versioned germline sets~~ (decided 2026-12-15): species dropdown plus a version
+   dropdown, latest by default.
+3c. ~~Calls already in an AIRR input~~ (decided 2026-12-15): we use our own calls (SHM,
+   CDRs and numbering need our alignment) and mark each one where the input's differs.
 4. **Curation:** status (new / flagged / edited / reviewed / excluded) and notes per
    receptor; corrections to calls, locus and productivity; base fixes in the alignment
    with re-annotation (original read kept); curated AIRR export with status, edits and

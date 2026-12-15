@@ -441,3 +441,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .alpha { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--warn); border: 1px solid currentColor; border-radius: 999px; padding: 0.05rem 0.45rem; cursor: help; }
 .alpha-note { font-size: 13px; color: var(--muted); }
 .alpha-note .alpha { margin-right: 0.4rem; }
+#ref-version { margin-left: 0.25rem; max-width: 9.5rem; }
+.differs { color: var(--warn); font-weight: 600; cursor: help; }
+.input-call { font-size: 12px; margin-top: 0.2rem; color: var(--muted); }
+.input-call.differs { color: var(--warn); font-weight: normal; }
