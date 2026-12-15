@@ -54,6 +54,14 @@ impl Session {
         parsed.info
     }
 
+    /// A new germline set starts the calls afresh: alleles picked by hand belong to the set they
+    /// were picked from (curation of the read itself, like fixed bases, stays).
+    pub fn forget_allele_choices(&mut self) {
+        for (_, ov) in &mut self.records {
+            (ov.v, ov.d, ov.j, ov.c) = (None, None, None, None);
+        }
+    }
+
     pub fn input_fasta(&self) -> String {
         input::to_fasta(&self.records.iter().map(|r| r.0.clone()).collect::<Vec<_>>())
     }

@@ -249,6 +249,7 @@ fn summary(r: &refs::Refs) -> String {
 pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
     let r = refs::parse_custom(text, name).map_err(|e| JsError::new(&e))?;
     refs::set_reference(Some(r));
+    session::with(|s| s.forget_allele_choices());
     project::remember_custom(name, text);
     Ok(reference_summary())
 }
@@ -258,6 +259,7 @@ pub fn set_reference(text: &str, name: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn use_version(id: &str, version: &str) -> Result<String, JsError> {
     if refs::use_version(id, version).map_err(|e| JsError::new(&e))? {
+        session::with(|s| s.forget_allele_choices());
         return Ok(reference_summary());
     }
     Ok(need(id, version)?)
@@ -275,6 +277,7 @@ pub fn load_version(id: &str, version: &str, texts: &str) -> Result<String, JsEr
     let texts: Vec<String> = serde_json::from_str(texts).map_err(|e| JsError::new(&e.to_string()))?;
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
     refs::load_version(id, version, &texts).map_err(|e| JsError::new(&e))?;
+    session::with(|s| s.forget_allele_choices());
     Ok(reference_summary())
 }
 
@@ -292,5 +295,6 @@ pub fn use_builtin(id: &str) -> Result<String, JsError> {
     if !refs::use_builtin(id) {
         return Err(JsError::new(&format!("unknown reference {id}")));
     }
+    session::with(|s| s.forget_allele_choices());
     Ok(reference_summary())
 }

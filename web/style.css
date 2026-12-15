@@ -578,3 +578,9 @@ dialog.wide { max-width: min(760px, 92vw); }
 .busy::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; vertical-align: -0.1em;
   border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* applying a new germline set to many sequences: say so, and keep the old results from being clicked */
+.swap-bar { position: fixed; top: 3.4rem; left: 50%; transform: translateX(-50%); z-index: 50; padding: 0.5rem 1rem; border-radius: 8px;
+  background: var(--card, #fff); border: 1px solid var(--accent); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 14px; }
+.swap-bar[hidden] { display: none; }
+.workspace.swapping .list-pane, .workspace.swapping .detail-pane { opacity: 0.45; pointer-events: none; transition: opacity 0.15s; }

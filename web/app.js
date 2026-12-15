@@ -70,7 +70,9 @@ async function run() {
   const out = [];
   try {
     for (let i = 0; ; i += CHUNK) {
-      setStatus(i ? `Annotating ${i}…` : "Annotating…");
+      const msg = swapping ? `${swapping.what}: annotating ${Math.min(i, swapping.total).toLocaleString("de-DE")} of ${swapping.total.toLocaleString("de-DE")}…` : i ? `Annotating ${i}…` : "Annotating…";
+      setStatus(msg);
+      if (swapping) $("#swap-msg").textContent = msg;
       const part = await call("annotate_range", i, i + CHUNK, scheme());
       if (token !== runToken) return; // superseded by a newer run
       out.push(...part);
@@ -231,11 +233,24 @@ call("reference_summary").then(async (ref) => {
   }
 });
 
+/** While a new germline set is applied: what is happening, and how many sequences are done. */
+let swapping = null;
+function swapBusy(on, what = "") {
+  swapping = on ? { what, total: rows.length } : null;
+  const bar = $("#swap-bar");
+  bar.hidden = !on;
+  $("#swap-msg").textContent = on ? `${what}…` : "";
+  $("#workspace").classList.toggle("swapping", on && rows.length > 0);
+  $("#germ-menu summary").classList.toggle("busy", on);
+}
 async function swapReference(fn, ...args) {
+  const hadRows = rows.length;
+  swapBusy(true, fn === "use_version" ? "Switching germline version" : "Switching germline set");
   try {
     let ref = await call(fn, ...args);
     if (ref.need) ref = await fetchVersion(ref);
     showReference(ref);
+    swapping && (swapping.what = `Germline set to ${$("#germ-summary").textContent}`);
     if (ref.info.builtin) localStorage.setItem(REF_KEY, refKey(ref.info));
     const skipped = ref.info.skipped ?? [];
     const note = `Using ${ref.info.name}${ref.info.builtin ? `, version ${ref.info.version.replace(/(\d{4})(\d\d)(\d\d)/, "$3.$2.$1")}${ref.info.latest ? " (latest)" : ""}` : ""} (${Object.keys(ref.counts).join(", ")})${skipped.length ? ` · ${plural(skipped.length, "entry", "entries")} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""}` : ""}`;
@@ -245,10 +260,13 @@ async function swapReference(fn, ...args) {
     }
     setStatus(note);
     if (rows.length) await run();
-    if (skipped.length && rows.length) setStatus(`${note} · ${$("#status").textContent}`);
+    if (hadRows) setStatus(`Germline set to ${$("#germ-summary").textContent}: ${plural(hadRows, "sequence")} annotated again · alleles you picked by hand were reset${skipped.length ? ` · ${plural(skipped.length, "entry", "entries")} skipped` : ""}`);
+    else if (skipped.length) setStatus(`${note} · ${$("#status").textContent}`);
   } catch (e) {
     { const msg = `Could not load the reference: ${e.message}`; fn === "set_reference" ? ($("#ref-msg").textContent = msg) : setStatus(msg); }
     showReference(reference);
+  } finally {
+    swapBusy(false);
   }
 }
 $("#ref-select").addEventListener("change", (e) => {
