@@ -6,8 +6,9 @@
 # wasm-pack output
 /web/pkg
 __pycache__/
-# generated browser assets: `pixi run vendor`, `pixi run -e models models`
+# generated browser assets: `pixi run vendor`, `pixi run -e models models`, `pixi run credits`
 /web/vendor/
 /web/models/
+/web/credits.json
 /tools/node_modules/
 /build/
