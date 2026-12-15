@@ -96,8 +96,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   region colours, faded germline-filled residues, selection strip, overlays, PDB/PNG export.
 - **Assets:** `pixi run vendor` (pinned npm → `web/vendor/`) and `pixi run -e models
   models` (ONNX → `web/models/`); both gitignored and built in CI.
-- **CI:** GitHub Pages workflow (test, build WASM, vendor, models, deploy). Not run yet:
-  there is no remote.
+- **CI:** GitHub Pages workflow (test, build WASM, vendor, models; deploys only on `v*` tags, so a release = tag push). Live at https://openpaul.github.io/receptorview/.
 
 ## Ideas raised so far (status)
 

@@ -4,7 +4,7 @@ BCR and TCR V(D)J annotation for human, and mouse antibodies, that runs entirely
 Paste sequences or drop files (FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1);
 sequences never leave the page.
 
-**Access it here:** [https://receptorview.github.io](https://receptorview.github.io)
+**Access it here:** [https://openpaul.github.io/receptorview/](https://openpaul.github.io/receptorview/)
 
 ![Paired antibodies and TCRs in the list, one receptor's chains side by side](docs/screenshots/overview.png)
 
