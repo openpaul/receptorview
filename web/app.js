@@ -37,7 +37,8 @@ let detailToken = 0;
 const partners = new Map(); // sequence → chosen 3D partner (-2 none)
 
 const seqEl = $("#seq");
-const statusEl = $("#status");
+/** The status line: in the input card and under the list. */
+const setStatus = (text) => { $("#status").textContent = text; $("#list-status").textContent = text; };
 const scheme = () => $("#scheme").value;
 const hasPairs = () => rows.some((r) => r.cell_id || r.clone_id);
 
@@ -46,7 +47,7 @@ async function run() {
   const token = ++runToken;
   const text = seqEl.value.trim();
   if (!text) {
-    statusEl.textContent = "Paste a sequence or open a file first, or try one of the examples.";
+    setStatus("Paste a sequence or open a file first, or try one of the examples.");
     seqEl.focus();
     return;
   }
@@ -59,23 +60,24 @@ async function run() {
   const out = [];
   try {
     for (let i = 0; ; i += CHUNK) {
-      statusEl.textContent = i ? `Annotating ${i}…` : "Annotating…";
+      setStatus(i ? `Annotating ${i}…` : "Annotating…");
       const part = await call("annotate_range", i, i + CHUNK, scheme());
       if (token !== runToken) return; // superseded by a newer run
       out.push(...part);
       if (part.length < CHUNK) break;
     }
   } catch (e) {
-    statusEl.textContent = `Error: ${e.message}`;
+    setStatus(`Error: ${e.message}`);
     return;
   }
   rows = out;
   selected = Math.max(0, Math.min(selected, rows.length - 1));
+  if (rows.length) showInput = false;
   if (view === "pairs" && !hasPairs()) view = "table";
   const n = rows.length;
   const failed = rows.filter((r) => r.error).length;
-  statusEl.textContent = !n ? input.info || "No sequences found"
-    : `${input.info ? input.info + " · " : ""}${plural(n, "sequence")}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`;
+  setStatus(!n ? input.info || "No sequences found"
+    : `${input.info ? input.info + " · " : ""}${plural(n, "sequence")}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`);
   render();
 }
 
@@ -91,7 +93,7 @@ document.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("c
 }));
 
 async function loadFiles(files) {
-  statusEl.textContent = "Reading…";
+  setStatus("Reading…");
   await call("clear_input");
   const infos = [];
   for (const f of files) {
@@ -112,14 +114,20 @@ async function loadFiles(files) {
   partners.clear();
   seqEl.value = text;
   if (text) start();
-  else statusEl.textContent = input.info || "No sequences found";
+  else setStatus(input.info || "No sequences found");
 }
 $("#file").addEventListener("change", (e) => e.target.files.length && loadFiles([...e.target.files]));
-const drop = $("#drop");
-["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("dragging"); }));
-["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); if (t === "drop" || e.target === drop) drop.classList.remove("dragging"); }));
-drop.addEventListener("drop", (e) => {
-  drop.classList.remove("dragging");
+// files can be dropped anywhere in the window
+const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { if (hasFiles(e)) { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); } });
+addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove("dragging");
   if (e.dataTransfer.files.length) loadFiles([...e.dataTransfer.files]);
 });
 
@@ -158,26 +166,30 @@ async function swapReference(fn, ...args) {
     const note = `Using ${ref.info.name} (${Object.keys(ref.counts).join(", ")})${skipped.length ? ` · ${plural(skipped.length, "entry", "entries")} skipped: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? " …" : ""}` : ""}`;
     if (!ref.info.builtin) {
       $("#ref-msg").textContent = note;
-      setTimeout(() => $("#ref-panel").classList.add("hidden"), skipped.length ? 6000 : 1500);
+      setTimeout(() => $("#ref-panel").close(), skipped.length ? 6000 : 1500);
     }
-    statusEl.textContent = note;
+    setStatus(note);
     if (rows.length) await run();
-    if (skipped.length && rows.length) statusEl.textContent = `${note} · ${statusEl.textContent}`;
+    if (skipped.length && rows.length) setStatus(`${note} · ${$("#status").textContent}`);
   } catch (e) {
-    (fn === "set_reference" ? $("#ref-msg") : statusEl).textContent = `Could not load the reference: ${e.message}`;
+    { const msg = `Could not load the reference: ${e.message}`; fn === "set_reference" ? ($("#ref-msg").textContent = msg) : setStatus(msg); }
     showReference(reference);
   }
 }
 $("#ref-select").addEventListener("change", (e) => {
   const v = e.target.value;
   if (v === "load") {
-    $("#ref-panel").classList.remove("hidden");
     $("#ref-msg").textContent = "";
-    $("#ref-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("#ref-panel").showModal();
     showReference(reference); // keep showing the set in use until a file is loaded
   } else if (v !== "custom") swapReference("use_builtin", v);
 });
-$("#ref-close").addEventListener("click", () => $("#ref-panel").classList.add("hidden"));
+$("#ref-close").addEventListener("click", () => $("#ref-panel").close());
+$("#about").addEventListener("click", () => $("#about-dialog").showModal());
+document.querySelectorAll("dialog").forEach((d) => {
+  d.querySelector(".dialog-close")?.addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => e.target === d && d.close()); // click on the backdrop
+});
 $("#ref-file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
@@ -187,62 +199,191 @@ $("#ref-file").addEventListener("change", async (e) => {
   }
 });
 
-// ---------- results ----------
+// ---------- layout ----------
+const workspace = $("#workspace");
+let showInput = true; // the input card is shown until there are results, then on request
+
+function layout() {
+  const n = rows.length;
+  workspace.classList.toggle("empty", n === 0);
+  $("#drop").classList.toggle("hidden", n > 0 && !showInput);
+  $("#show-input").classList.toggle("active", n > 0 && showInput);
+  $("#show-input").classList.toggle("hidden", n === 0);
+  $("#export-menu").classList.toggle("hidden", n === 0);
+}
+$("#show-input").addEventListener("click", () => {
+  showInput = !showInput;
+  layout();
+  if (showInput) { $("#main").scrollTo({ top: 0 }); seqEl.focus(); }
+});
+
+// the list's width: drag the splitter (or use the arrow keys on it); remembered
+const LIST_W = "receptorview-list-width";
+const setListWidth = (px) => {
+  const w = Math.round(Math.max(260, Math.min(px, innerWidth * 0.7)));
+  workspace.style.setProperty("--list-w", `${w}px`);
+  return w;
+};
+if (localStorage.getItem(LIST_W)) setListWidth(+localStorage.getItem(LIST_W));
+const splitter = $("#splitter");
+splitter.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  splitter.setPointerCapture(e.pointerId);
+  const left = workspace.getBoundingClientRect().left;
+  const move = (ev) => localStorage.setItem(LIST_W, setListWidth(ev.clientX - left));
+  splitter.addEventListener("pointermove", move);
+  splitter.addEventListener("pointerup", () => splitter.removeEventListener("pointermove", move), { once: true });
+});
+splitter.addEventListener("keydown", (e) => {
+  const d = { ArrowLeft: -32, ArrowRight: 32 }[e.key];
+  if (!d) return;
+  e.preventDefault();
+  localStorage.setItem(LIST_W, setListWidth($("#batch").offsetWidth + d));
+});
+
+// Expand: the list takes the whole window with every column
+const setWide = (on) => {
+  workspace.classList.toggle("wide", on);
+  $("#widen").textContent = on ? "Back to details" : "Expand";
+  renderList();
+};
+$("#widen").addEventListener("click", () => setWide(!workspace.classList.contains("wide")));
+
+// ---------- results list ----------
 document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { view = b.dataset.view; render(); }));
 
+let sort = { key: null, dir: 1 }; // dir 1 ascending, -1 descending
+let order = [];                   // indices of rows as listed: filtered, then sorted
+
+const prodState = (r) => (r.error ? "failed" : r.productive === true ? "productive" : r.productive === false ? "non-productive" : "n/a");
+/** The text a row is matched against by the filter. */
+const haystack = (r) => [r.id, r.locus, r.v?.call, r.d?.call, r.j?.call, r.c_call, r.isotype, r.cdr3_aa, r.cell_id, r.clone_id, prodState(r)]
+  .filter(Boolean).join(" ").toLowerCase();
+
+/** List columns. `wide`: only shown in the expanded list. `when`: only if the data has it. `sort`: value to sort by. */
+const COLUMNS = [
+  { key: "#", title: "Row number in the input", wide: true, sort: (r, i) => i, cell: (r, i) => `<td class="num">${i + 1}</td>` },
+  { key: "ID", sort: (r) => r.id.toLowerCase(), cell: (r) => `<td class="id" title="${esc(r.id)}">${esc(r.id)}</td>` },
+  { key: "Cell", wide: true, when: () => rows.some((r) => r.cell_id), sort: (r) => r.cell_id ?? "", cell: (r) => `<td class="mono">${esc(r.cell_id)}</td>` },
+  { key: "Clone", wide: true, when: () => rows.some((r) => r.clone_id), sort: (r) => r.clone_id ?? "", cell: (r) => `<td class="mono">${esc(r.clone_id)}</td>` },
+  { key: "Locus", wide: true, sort: (r) => r.locus ?? "~", cell: (r) => `<td${titleAttr(r.locus)}>${esc(r.locus ?? "–")}</td>` },
+  { key: "V", sort: (r) => r.v?.call ?? "~", cell: (r) => `<td class="mono">${callOf(r.v)}</td>` },
+  { key: "D", wide: true, when: () => rows.some((r) => r.d), sort: (r) => r.d?.call ?? "~", cell: (r) => `<td class="mono">${r.d ? callOf(r.d) : ""}</td>` },
+  { key: "J", sort: (r) => r.j?.call ?? "~", cell: (r) => `<td class="mono">${callOf(r.j)}</td>` },
+  { key: "Isotype", wide: true, when: () => rows.some((r) => r.c_call), sort: (r) => r.isotype ?? "~", cell: (r) => `<td title="${esc(r.c_call)}">${esc(r.isotype)}</td>` },
+  { key: "CDR3 (aa)", sort: (r) => r.cdr3_aa ?? "~", cell: (r) => `<td class="mono">${esc(r.cdr3_aa ?? "–")}</td>` },
+  { key: "CDR3 length", title: "CDR3 length in amino acids", wide: true, sort: (r) => r.cdr3_aa?.length ?? -1, cell: (r) => `<td class="num">${r.cdr3_aa?.length ?? "–"}</td>` },
+  { key: "Productive", short: "Prod.", sort: (r) => prodState(r), cell: (r) => `<td>${workspace.classList.contains("wide") ? prodBadge(r) : prodMark(r)}</td>` },
+  { key: "V SHM", short: "SHM", sort: (r) => r.v_shm ?? -1, cell: (r) => `<td class="num mono">${pct(r.v_shm)}</td>` },
+  { key: "Completed", wide: true, sort: (r) => r.completed ?? "", cell: (r) => `<td>${r.completed == null ? "–" : r.completed === "full" ? "full" : badge("neutral", r.completed)}</td>` },
+];
+const columns = () => {
+  const wide = workspace.classList.contains("wide");
+  return COLUMNS.filter((c) => (wide || !c.wide) && (!c.when || c.when()));
+};
+
+/** Which rows the list shows, in what order. Display only: sorting and filtering what is already on screen. */
+function computeOrder() {
+  const words = $("#filter").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const status = $("#status-filter").value;
+  let idx = rows.map((_, i) => i).filter((i) => {
+    const r = rows[i];
+    if (status && prodState(r) !== status) return false;
+    if (!words.length) return true;
+    const h = haystack(r);
+    return words.every((w) => h.includes(w));
+  });
+  const col = COLUMNS.find((c) => c.key === sort.key);
+  if (col) {
+    const v = (i) => col.sort(rows[i], i);
+    idx.sort((a, b) => {
+      const x = v(a), y = v(b);
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sort.dir || a - b;
+    });
+  }
+  order = idx;
+}
+$("#filter").addEventListener("input", () => renderList());
+$("#status-filter").addEventListener("change", () => renderList());
+
 function render() {
+  layout();
   const n = rows.length;
-  // a single sequence needs no list: its detail (with downloads) follows directly
-  $("#batch").classList.toggle("hidden", n <= 1);
-  $("#batch-count").textContent = `(${n})`;
   document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table" || n === 1);
-  $(".view-toggle").classList.toggle("hidden", n === 1 || !hasPairs());
-  $("#batch-hint").textContent = n > 1 && view === "table" ? "click a row for details" : "";
-  $("#drop").classList.toggle("has-results", n > 0);
-  $("#pairs").classList.toggle("hidden", view !== "pairs");
-  if (view === "pairs") renderPairs();
-  else renderTable();
+  $(".view-toggle").classList.toggle("hidden", !hasPairs());
+  renderList();
   renderDetail();
 }
 
-function select(i) {
-  selected = i;
-  render();
-  $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
+function renderList() {
+  computeOrder();
+  const n = rows.length;
+  $("#batch-count").textContent = order.length === n ? plural(n, "sequence") : `${order.length} of ${n}`;
+  $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table");
+  $("#pairs").classList.toggle("hidden", view !== "pairs");
+  if (view === "pairs") renderPairs();
+  else renderTable();
 }
+
+function select(i, { scroll = true } = {}) {
+  if (workspace.classList.contains("wide")) workspace.classList.remove("wide"), ($("#widen").textContent = "Expand");
+  selected = i;
+  showInput = false;
+  render();
+  // wide windows: the detail pane scrolls on its own; narrow ones: the page does
+  if (scroll) matchMedia("(max-width: 800px)").matches ? $("#detail").scrollIntoView({ block: "start" }) : $("#main").scrollTo({ top: 0 });
+}
+
+// move through the list with the arrow keys or j / k, unless typing somewhere
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && workspace.classList.contains("wide")) return setWide(false);
+  if (e.altKey || e.ctrlKey || e.metaKey || !rows.length || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const list = view === "pairs" ? [...document.querySelectorAll("#pairs .pair-chain")].map((c) => +c.dataset.i) : order;
+  if (!list.length) return;
+  const at = list.indexOf(selected);
+  const next = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + step))];
+  if (next !== selected) select(next);
+});
 
 const badge = (cls, text, title = gloss(text)) => `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
 const prodBadge = (r) => r.error ? badge("bad", "not annotated", r.error)
   : r.productive === true ? badge("good", "productive")
     : r.productive === false ? badge("bad", "non-productive") : badge("neutral", "n/a");
+/** The productive state as one coloured sign, for the narrow list. */
+const prodMark = (r) => {
+  const st = prodState(r);
+  const [sign, cls] = { productive: ["✓", "good"], "non-productive": ["✗", "bad"], failed: ["!", "bad"] }[st] ?? ["–", "muted"];
+  return `<span class="mark ${cls}" title="${esc(r.error ?? (gloss(st) ? `${st}: ${gloss(st)}` : st))}">${sign}</span>`;
+};
 const callOf = (h) => `${esc(h?.call ?? "–")}${h?.forced ? " ✎" : ""}`;
 
 function renderTable() {
-  const showMeta = hasPairs();
-  const showD = rows.some((r) => r.d);
-  const showC = rows.some((r) => r.c_call);
+  const cols = columns();
   const t = $("#batch-table");
-  const th = (k) => `<th${titleAttr(k)}>${k}</th>`;
-  t.innerHTML = `<thead><tr><th title="Row number">#</th>${th("ID")}${showMeta ? th("Cell") + th("Clone") : ""}${th("Locus")}${th("V")}${showD ? th("D") : ""}${th("J")}${showC ? th("Isotype") : ""}${th("CDR3 (aa)")}${th("Productive")}${th("V SHM")}${th("Completed")}</tr></thead>
-  <tbody>${rows.map((r, i) => `<tr data-i="${i}" class="${i === selected && rows.length > 1 ? "selected" : ""}" title="Show details">
-    <td>${i + 1}</td><td class="id" title="${esc(r.id)}">${esc(r.id)}</td>
-    ${showMeta ? `<td class="mono">${esc(r.cell_id)}</td><td class="mono">${esc(r.clone_id)}</td>` : ""}
-    <td${titleAttr(r.locus)}>${esc(r.locus ?? "–")}</td>
-    <td class="mono">${callOf(r.v)}</td>${showD ? `<td class="mono">${r.d ? callOf(r.d) : ""}</td>` : ""}<td class="mono">${callOf(r.j)}</td>
-    ${showC ? `<td title="${esc(r.c_call)}">${esc(r.isotype)}</td>` : ""}
-    <td class="mono">${esc(r.cdr3_aa ?? "–")}</td>
-    <td>${prodBadge(r)}</td><td class="mono">${pct(r.v_shm)}</td>
-    <td>${r.completed == null ? "–" : r.completed === "full" ? "full" : badge("neutral", r.completed)}</td></tr>`).join("")}</tbody>`;
-  t.querySelectorAll("tbody tr").forEach((tr) => tr.addEventListener("click", () => select(+tr.dataset.i)));
+  const arrow = (c) => (sort.key === c.key ? (sort.dir > 0 ? " ▲" : " ▼") : "");
+  t.innerHTML = `<thead><tr>${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!workspace.classList.contains("wide") && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead>
+  <tbody>${order.map((i) => `<tr data-i="${i}" class="${i === selected ? "selected" : ""}">${cols.map((c) => c.cell(rows[i], i)).join("")}</tr>`).join("")}</tbody>`;
+  if (!order.length) t.insertAdjacentHTML("beforeend", `<tbody><tr><td colspan="${cols.length}" class="empty">No sequence matches the filter.</td></tr></tbody>`);
+  t.querySelectorAll("tbody tr[data-i]").forEach((tr) => tr.addEventListener("click", () => select(+tr.dataset.i)));
+  // a header click sorts ascending, then descending, then back to the input order
+  t.querySelectorAll("th[data-sort]").forEach((th) => th.addEventListener("click", () => {
+    const k = th.dataset.sort;
+    sort = sort.key !== k ? { key: k, dir: 1 } : sort.dir > 0 ? { key: k, dir: -1 } : { key: null, dir: 1 };
+    renderList();
+  }));
+  t.querySelector("tr.selected")?.scrollIntoView({ block: "nearest" });
 }
 
-/** Chains grouped by cell (or clone), side by side. */
+/** Chains grouped by cell (or clone), side by side. Groups with no chain left after filtering are hidden. */
 async function renderPairs() {
-  const groups = await call("pairs");
+  const shown = new Set(order);
+  const groups = (await call("pairs")).filter((g) => [...g.heavy, ...g.light].some((i) => shown.has(i)));
   const chain = (i) => {
     const r = rows[i];
-    return `<div class="pair-chain" data-i="${i}" title="Show details">
+    return `<div class="pair-chain${i === selected ? " selected" : ""}" data-i="${i}">
       <div>${badge("neutral", r.locus ?? "?")} ${prodBadge(r)}</div>
       <div class="mono">${esc(r.v?.call ?? "–")} · ${esc(r.j?.call ?? "–")}</div>
       <div class="mono big-cdr3">${esc(r.cdr3_aa ?? (r.error ? "not annotated" : "–"))}</div>
@@ -255,6 +396,7 @@ async function renderPairs() {
         ${g.flags.map((f) => badge("bad", f)).join(" ")}</div>
       <div class="pair-body"><div>${side(g.heavy)}</div><div>${side(g.light)}</div></div></div>`).join("");
   el.querySelectorAll(".pair-chain").forEach((c) => c.addEventListener("click", () => select(+c.dataset.i)));
+  el.querySelector(".pair-chain.selected")?.scrollIntoView({ block: "nearest" });
 }
 
 // ---------- detail ----------
@@ -263,7 +405,7 @@ async function renderDetail() {
   const el = $("#detail");
   const i = selected;
   if (!rows[i]) { el.innerHTML = ""; return; }
-  const per = $("main").clientWidth > 1100 ? 120 : 60;
+  const per = $("#main").clientWidth > 1150 ? 120 : 60;
   let d;
   try {
     d = await call("detail", i, per, partners.get(i) ?? -1);
@@ -470,7 +612,7 @@ function sequencesCard({ r, sequences }) {
   </details>`;
   return `<section class="card">
     <div class="section-head"><h2>Sequences &amp; downloads</h2>
-      <div class="actions">${r.completed ? `<button type="button" data-dl="completed" ${titleAttr("Completed FASTA")}>Completed FASTA</button>` : ""}
+      <div class="actions"><span class="muted">This sequence:</span>${r.completed ? `<button type="button" data-dl="completed" ${titleAttr("Completed FASTA")}>Completed FASTA</button>` : ""}
       <button type="button" data-dl="airr"${titleAttr("AIRR TSV")}>AIRR TSV</button><button type="button" data-dl="json"${titleAttr("JSON")}>JSON</button></div></div>
     <p class="muted hint">Click a row to see the full nucleotide and protein sequence.</p>
     <div class="seqrows">${sequences.map(row).join("")}</div></section>`;
@@ -489,3 +631,6 @@ async function download(kind, one = -1) {
 $("#dl-airr").addEventListener("click", () => download("airr"));
 $("#dl-completed").addEventListener("click", () => download("completed"));
 $("#dl-json").addEventListener("click", () => download("json"));
+// the Export menu closes after a choice or a click elsewhere
+$("#export-menu").addEventListener("click", (e) => e.target.closest("button") && $("#export-menu").removeAttribute("open"));
+addEventListener("click", (e) => !e.target.closest("#export-menu") && $("#export-menu").removeAttribute("open"));

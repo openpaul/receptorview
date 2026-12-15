@@ -11,6 +11,16 @@ IMGT/V-QUEST, built on community references: OGRDB / AIRR-C for IG, and the Karo
 Institutet (KI) TCR database for TR. Numbering comes from immunum. It does not use IMGT
 references.
 
+## Direction (decided 2026-12-15)
+
+receptorview moves toward **curation**, not repertoire analysis: check a set of antibody or
+TCR sequences, correct gene calls, fix residues, and download a curated AIRR file.
+- **Paired chains first:** a receptor (heavy+light, β+α) is the unit of work, not a chain.
+- **Desktop first:** a full-window app (bar, list, detail panes). Phones are not a target;
+  below 800 px the panes just stack.
+- Close the gaps against V-QUEST / IgBLAST / ANARCI: germline V/J calls from protein,
+  junction analysis (N/P/D, trimming), a batch summary.
+
 ## Conventions
 
 - **Commits:** small and atomic, each building and passing tests. Author
@@ -59,6 +69,11 @@ references.
 - **Germline-reverted sequence:** the whole V(D)J (germline V before and J after the read).
 - **Developability:** pI, charge, GRAVY, MW, ε280, a hydropathy plot, and liability motifs.
 - **Views:** table and, with `cell_id` / `clone_id`, pairs. (The all-cards view was dropped.)
+- **App shell:** full-window layout: top bar (germline set, numbering, Export all, About),
+  a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
+  ↑/↓ or j/k to move) and a detail pane that scrolls on its own. The input card is the
+  start screen and comes back with the Input button; files drop anywhere. Germline upload
+  and About are `<dialog>`s. Tooltips are drawn by `web/tooltip.js` (glossary texts).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,
   JSON.
 - **Constant genes / isotype:** C call after J, isotype (IgG1 … κ, λ, TRBC1), C track in
@@ -103,7 +118,8 @@ references.
   `worker.js` calls them by name. `view.rs` returns ready-to-draw data (alignment blocks as
   cells with text, class and tooltip); `app.js` only turns it into HTML and handles events.
   JS keeps what needs the browser: files, downloads, localStorage, Parquet (hyparquet),
-  onnxruntime-web and 3Dmol.js. Don't add parsing or computation to the JS.
+  onnxruntime-web and 3Dmol.js. Don't add parsing or computation to the JS. Exception: the
+  list's sorting and filtering in `app.js` only rearrange rows already on screen.
 
 - **Short reads / filled bases:** the V(D)J is completed from germline, the completed
   protein is numbered, and `Completion.numbering` / `aa_offset` / `filled` map it back to
@@ -134,6 +150,23 @@ references.
   Playwright Chromium with `--use-angle=swiftshader --enable-unsafe-swiftshader`.
 
 ## Plan for next session
+
+Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
+1. ~~Full-window shell and a sortable, filterable list.~~
+2. **Pairs as the main unit:** pairing on import by `cell_id`, then `clone_id`, then names
+   (`_HC`/`_LC`, `_H`/`_L`, `VH`/`VL`), then heavy-then-light order; each pair records why.
+   Manual re-pairing (pick, split, drag an unpaired chain). Heavy and light side by side
+   in every detail tab. Export pairs as a shared `cell_id`.
+3. **Session persistence:** IndexedDB, plus save/open a project file.
+4. **Curation:** status (new / flagged / edited / reviewed / excluded) and notes per
+   receptor; corrections to calls, locus and productivity; base fixes in the alignment
+   with re-annotation (original read kept); curated AIRR export with status, edits and
+   notes columns, and a change log.
+5. **Germline V/J calls from protein** (align to translated germlines).
+6. **Junction analysis:** N1/D/N2, P nucleotides, 3′V/5′D/3′D/5′J trimming.
+7. **AIRR alignment columns + CIGARs, and a Summary tab** (gene usage, CDR3 length, SHM).
+
+Older items, still open:
 
 1. **Deployment** (ask first): create the GitHub repo, push `main`, set Pages to “GitHub
    Actions”. Check that CI's `pixi run -e models models` fits in the runner (≈ 180 MB of

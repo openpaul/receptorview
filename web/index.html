@@ -7,32 +7,97 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">⟨VDJ⟩</span>
-      <div>
-        <h1>receptorview</h1>
-        <p class="tagline">BCR &amp; TCR V(D)J annotation for human, and mouse antibodies. Runs entirely in your browser; sequences never leave this page.</p>
+  <header class="appbar">
+    <div class="brand"><span class="logo" aria-hidden="true">⟨VDJ⟩</span><h1>receptorview</h1></div>
+    <button type="button" id="show-input" class="bar-btn hidden" title="Paste or open sequences">Input</button>
+    <span class="spacer"></span>
+    <label class="bar-field">Germline
+      <select id="ref-select" title="Which germline genes sequences are compared with">
+        <optgroup label="Built in" id="ref-builtins">
+          <option value="human">Human</option>
+        </optgroup>
+        <optgroup label="Your own">
+          <option value="custom" hidden></option>
+          <option value="load">Upload your own germline set…</option>
+        </optgroup>
+      </select>
+    </label>
+    <nav class="refs" id="refs" aria-label="Loci in this reference"></nav>
+    <label class="bar-field" title="Residue numbering scheme. The junction and CDR3 always follow IMGT, as in AIRR.">Numbering
+      <select id="scheme">
+        <option value="imgt" title="The standard for V(D)J genes, same positions for antibodies and TCRs">IMGT</option>
+        <option value="kabat" title="Classic antibody numbering">Kabat</option>
+        <option value="chothia" title="Kabat variant with structurally placed CDR1/CDR2 loops">Chothia</option>
+        <option value="martin" title="Enhanced Chothia: refined with structural alignments">Martin</option>
+        <option value="aho" title="Honegger &amp; Plückthun: structure-based, fixed length">AHo</option>
+      </select>
+    </label>
+    <details class="menu hidden" id="export-menu">
+      <summary class="bar-btn">Export all</summary>
+      <div class="menu-items">
+        <button type="button" id="dl-airr" title="Download as an AIRR rearrangement table (tab-separated), for other immune-repertoire tools">AIRR TSV</button>
+        <button type="button" id="dl-completed" title="Download sequences from FR1 codon 1 to the end of J, with missing ends filled from germline">Completed FASTA</button>
+        <button type="button" id="dl-json" title="Download all results as JSON">JSON</button>
       </div>
-    </div>
-    <div class="refbox">
-      <label>Germline genes
-        <select id="ref-select" title="Which germline genes sequences are compared with">
-          <optgroup label="Built in" id="ref-builtins">
-            <option value="human">Human</option>
-          </optgroup>
-          <optgroup label="Your own">
-            <option value="custom" hidden></option>
-            <option value="load">Upload your own germline set…</option>
-          </optgroup>
-        </select>
-      </label>
-      <nav class="refs" id="refs" aria-label="Loci in this reference"></nav>
-    </div>
+    </details>
+    <button type="button" id="about" class="bar-btn" title="References, licences and what the numbers mean">About</button>
   </header>
 
-  <main>
-    <section id="ref-panel" class="card hidden" aria-labelledby="ref-panel-title">
+  <div class="workspace empty" id="workspace">
+    <aside class="list-pane" id="batch" aria-label="Sequences">
+      <div class="list-head">
+        <input type="search" id="filter" placeholder="Filter: ID, gene, CDR3, isotype…" aria-label="Filter sequences" title="Show only rows that contain all of these words (ID, genes, CDR3, locus, isotype, cell or clone id)">
+        <select id="status-filter" aria-label="Show" title="Show only sequences with this result">
+          <option value="">All</option>
+          <option value="productive">Productive</option>
+          <option value="non-productive">Non-productive</option>
+          <option value="failed">Not annotated</option>
+        </select>
+      </div>
+      <div class="list-tools">
+        <span id="batch-count" class="muted"></span>
+        <span class="spacer"></span>
+        <div class="view-toggle" role="group" aria-label="View">
+          <button type="button" data-view="table" class="active" title="One row per sequence">Table</button>
+          <button type="button" data-view="pairs" title="Group chains from the same cell_id (or clone_id), heavy next to light">Pairs</button>
+        </div>
+        <button type="button" id="widen" class="mini" title="Show all columns across the whole window (Esc goes back)">Expand</button>
+      </div>
+      <div class="table-wrap"><table id="batch-table"></table></div>
+      <div id="pairs" class="hidden"></div>
+      <div class="list-foot"><span id="list-status" class="status"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k)">↑ ↓ to move</span></div>
+    </aside>
+    <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div>
+    <main class="detail-pane" id="main">
+    <section class="card input-card" id="drop">
+      <p class="tagline">BCR &amp; TCR V(D)J annotation for human, and mouse antibodies. Runs entirely in your browser; sequences never leave this page.</p>
+      <div class="input-head">
+        <label for="seq">Nucleotide or amino-acid sequences: FASTA, or a table pasted from Excel / AIRR TSV</label>
+        <div class="examples">
+          Examples:
+          <button type="button" data-example="heavy" class="link" title="Synthetic IGH with 14 V mutations and a 1 nt 5′ truncation">antibody heavy chain</button>
+          <button type="button" data-example="kappa" class="link" title="Synthetic IGK, reverse strand, 3 nt 5′ truncation">light chain</button>
+          <button type="button" data-example="trb" class="link" title="Synthetic TRB">TCR β</button>
+          <button type="button" data-example="all" class="link">all three</button>
+        </div>
+      </div>
+      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop files anywhere on this card: FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1."></textarea>
+      <div class="controls">
+        <label class="file">
+          <input type="file" id="file" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi">
+          Open files…
+        </label>
+        <span class="spacer"></span>
+        <span id="status" class="status" role="status"></span>
+        <button type="button" id="run" class="primary">Annotate</button>
+      </div>
+    </section>
+      <section id="detail"></section>
+    </main>
+  </div>
+  <div class="drop-overlay" id="drop-overlay">Drop FASTA, CSV/TSV, Excel, AIRR or .ab1 files</div>
+
+    <dialog id="ref-panel" class="card" aria-labelledby="ref-panel-title">
       <div class="section-head"><h2 id="ref-panel-title">Use your own germline set</h2>
         <button type="button" class="link" id="ref-close" aria-label="Close">✕</button></div>
       <p>Compare sequences with germline genes you supply instead of the built-in sets: another
@@ -57,70 +122,20 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
         <span class="muted">Stays in this browser tab; after a reload the last built-in set is used again.</span>
         <span id="ref-msg" class="status" role="status"></span>
       </div>
-    </section>
+    </dialog>
 
-    <section class="card input-card" id="drop">
-      <div class="input-head">
-        <label for="seq">Nucleotide or amino-acid sequences: FASTA, or a table pasted from Excel / AIRR TSV</label>
-        <div class="examples">
-          Examples:
-          <button type="button" data-example="heavy" class="link" title="Synthetic IGH with 14 V mutations and a 1 nt 5′ truncation">antibody heavy chain</button>
-          <button type="button" data-example="kappa" class="link" title="Synthetic IGK, reverse strand, 3 nt 5′ truncation">light chain</button>
-          <button type="button" data-example="trb" class="link" title="Synthetic TRB">TCR β</button>
-          <button type="button" data-example="all" class="link">all three</button>
-        </div>
-      </div>
-      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop files anywhere on this card: FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1."></textarea>
-      <div class="controls">
-        <label class="file">
-          <input type="file" id="file" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi">
-          Open files…
-        </label>
-        <label title="Residue numbering scheme. The junction and CDR3 always follow IMGT, as in AIRR.">Numbering
-          <select id="scheme">
-            <option value="imgt" title="The standard for V(D)J genes, same positions for antibodies and TCRs">IMGT</option>
-            <option value="kabat" title="Classic antibody numbering">Kabat</option>
-            <option value="chothia" title="Kabat variant with structurally placed CDR1/CDR2 loops">Chothia</option>
-            <option value="martin" title="Enhanced Chothia: refined with structural alignments">Martin</option>
-            <option value="aho" title="Honegger &amp; Plückthun: structure-based, fixed length">AHo</option>
-          </select>
-        </label>
-        <span class="spacer"></span>
-        <span id="status" class="status" role="status"></span>
-        <button type="button" id="run" class="primary">Annotate</button>
-      </div>
-      <div class="drop-hint">Drop FASTA, CSV/TSV, Excel, AIRR or .ab1 files</div>
-    </section>
-
-    <section id="batch" class="card hidden">
-      <div class="section-head">
-        <h2>Results <span id="batch-count" class="muted"></span> <small id="batch-hint" class="muted"></small></h2>
-        <div class="view-toggle" role="group" aria-label="View">
-          <button type="button" data-view="table" class="active" title="One row per sequence">Table</button>
-          <button type="button" data-view="pairs" title="Group chains from the same cell_id (or clone_id), heavy next to light">Pairs</button>
-        </div>
-        <div class="actions">
-          <button type="button" id="dl-airr" title="Download as an AIRR rearrangement table (tab-separated), for other immune-repertoire tools">AIRR TSV</button>
-          <button type="button" id="dl-completed" title="Download sequences from FR1 codon 1 to the end of J, with missing ends filled from germline">Completed FASTA</button>
-          <button type="button" id="dl-json" title="Download all results as JSON">JSON</button>
-        </div>
-      </div>
-      <div class="table-wrap"><table id="batch-table"></table></div>
-      <div id="pairs" class="hidden"></div>
-    </section>
-
-    <section id="detail"></section>
-  </main>
-
-  <footer>
-    References: <a href="https://ogrdb.airr-community.org">OGRDB / AIRR-C</a> human and mouse IG germline sets (CC BY 4.0) ·
+  <dialog id="about-dialog" class="card" aria-labelledby="about-title">
+    <div class="section-head"><h2 id="about-title">About receptorview</h2>
+      <button type="button" class="link dialog-close" aria-label="Close">✕</button></div>
+    <p>BCR &amp; TCR V(D)J annotation for human, and mouse antibodies. Runs entirely in your browser; sequences never leave this page.</p>
+    <p class="sources">References: <a href="https://ogrdb.airr-community.org">OGRDB / AIRR-C</a> human and mouse IG germline sets (CC BY 4.0) ·
     <a href="https://www.ensembl.org">Ensembl</a> constant genes (GRCh38, GRCm39) ·
     <a href="https://gkhlab.gitlab.io/tcr/">KI human TCR database</a> (Corcoran et al., <i>Immunity</i> 2023) ·
     Numbering: <a href="https://github.com/ENPICOM/immunum">immunum</a> (MIT) ·
     3D: <a href="https://github.com/oxpig/ImmuneBuilder">ImmuneBuilder</a> (Abanades et al. 2023; weights CC BY 4.0),
     <a href="https://onnxruntime.ai">ONNX Runtime Web</a>, <a href="https://3dmol.org">3Dmol.js</a>.
-    Developability flags are sequence-based heuristics, not predictions.
-  </footer>
+    Developability flags are sequence-based heuristics, not predictions.</p>
+  </dialog>
 
   <script type="module" src="app.js"></script>
 </body>
