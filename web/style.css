@@ -438,3 +438,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .menu-file:hover { background: var(--bg); }
 .menu-file input { display: none; }
 #saved { white-space: nowrap; margin-left: auto; }
+.alpha { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--warn); border: 1px solid currentColor; border-radius: 999px; padding: 0.05rem 0.45rem; cursor: help; }
+.alpha-note { font-size: 13px; color: var(--muted); }
+.alpha-note .alpha { margin-right: 0.4rem; }

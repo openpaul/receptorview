@@ -26,6 +26,8 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **Commits:** small and atomic, each building and passing tests. Author
   `Claude <noreply@anthropic.com>`, set in the repo-local git config. End each message with
   the Co-Authored-By trailer.
+- **Alpha:** the page says so (badge in the bar, note in About). Results, project files
+  and exports can still change.
 - **`post.md`** is the user's blog post and wish list. Never edit or commit it.
 - **Shared folder:** the project folder is shared with the user's Mac. From a Linux
   container, never run `pixi install` or `pixi run` inside the project; that would replace
@@ -174,6 +176,15 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
 2. ~~Pairs as the main unit.~~ Not done: dragging an unpaired chain onto a receptor (the
    partner picker covers it).
 3. ~~Session persistence.~~
+3b. **Versioned germline sets** (raised 2026-12-15, before curation): OGRDB versions its
+   sets, but `fetch_refs.py` takes “published” and records no version. Record set id,
+   version, release date, source URL and a content hash per set; offer older versions;
+   name them in results, projects and exports. Open: how many versions to bundle vs load
+   on demand; KI TCR versioning.
+3c. **Calls already in an AIRR input** (raised 2026-12-15): today `input.rs` drops the
+   input's `v_call`/`d_call`/`j_call` and re-annotates. For curation they should be kept
+   as the input's calls and compared with ours. Policy (which wins by default) is the
+   user's decision.
 4. **Curation:** status (new / flagged / edited / reviewed / excluded) and notes per
    receptor; corrections to calls, locus and productivity; base fixes in the alignment
    with re-annotation (original read kept); curated AIRR export with status, edits and
@@ -213,6 +224,8 @@ Older items, still open:
   reader loads lazily.
 - **Speed:** about 14 ms per sequence. Large AIRR files are chunked with progress, but there
   is no streaming or virtualised table yet.
+- **Alpha:** the page says so (badge in the bar, note in About). Results, project files
+  and exports can still change.
 - **`post.md`** mentions North (dropped) and doesn't mention SHM, reversion, liabilities or
   AIRR export. Immunum's numbering consensus is built from IMGT/GENE-DB germlines, while
   the gene calls use no IMGT references. The user will update the post.
