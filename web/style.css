@@ -229,15 +229,6 @@ select.gene-pick { font: 600 13px var(--mono); padding: 0.15rem 0.3rem; margin: 
 .vernier, .vernier-key { text-decoration: underline 2px var(--seg-d); text-underline-offset: 3px; }
 .vernier-key { font-family: var(--mono); text-decoration-line: underline; }
 
-/* pairs */
-#pairs { display: grid; gap: 0.75rem; }
-.pair { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; }
-.pair-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.4rem; }
-.pair-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-.pair-chain { border-radius: 8px; padding: 0.45rem 0.6rem; background: var(--bg); cursor: pointer; font-size: 13px; display: grid; gap: 0.15rem; }
-.pair-chain + .pair-chain { margin-top: 0.4rem; }
-.pair-chain:hover { outline: 1px solid var(--accent); }
-.big-cdr3 { font-weight: 600; font-size: 14px; word-break: break-all; }
 .filled { color: var(--muted); opacity: 0.55; }
 
 /* 3D structure */
@@ -363,7 +354,6 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
 .list-tools { display: flex; align-items: center; gap: 0.5rem; padding: 0.15rem 0.6rem 0.4rem; font-size: 12.5px; border-bottom: 1px solid var(--line); }
 .list-tools .view-toggle button { font-size: 12px; padding: 0.1rem 0.6rem; }
 .list-pane .table-wrap { flex: 1; overflow: auto; min-height: 0; }
-.list-pane #pairs { flex: 1; overflow: auto; padding: 0.6rem; align-content: start; }
 .list-foot { display: flex; gap: 0.75rem; justify-content: space-between; padding: 0.3rem 0.6rem; border-top: 1px solid var(--line); font-size: 12px; }
 .list-foot .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .list-foot .keys { white-space: nowrap; }
@@ -381,7 +371,6 @@ h1 { margin: 0; font-size: 1.05rem; letter-spacing: -0.01em; }
 #batch-table tbody tr:hover { background: var(--bg); }
 #batch-table tbody tr.selected { background: color-mix(in srgb, var(--card) 82%, var(--accent)); }
 #batch-table .badge { font-size: 11px; padding: 0 0.45rem; }
-.pair-chain.selected { outline: 2px solid var(--accent); }
 
 .splitter { cursor: col-resize; background: var(--line); border-inline: 2px solid var(--bg); }
 .splitter:hover, .splitter:focus-visible { background: var(--accent); outline: none; }
@@ -418,3 +407,29 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .mark { font-weight: 700; }
 .mark.good { color: var(--good); }
 .mark.bad { color: var(--bad); }
+
+/* receptors: how the chains were paired, chains side by side */
+.how { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0 0.45rem; border: 1px solid currentColor; white-space: nowrap; }
+.how.good { color: var(--good); }
+.how.warn { color: var(--warn); }
+.how.muted { color: var(--muted); border-color: var(--line); }
+#batch-table tr.unsure td.id { font-style: italic; }
+#batch-table td.cdr3 { max-width: 11ch; overflow: hidden; text-overflow: ellipsis; }
+.workspace.wide #batch-table td.cdr3 { max-width: none; }
+#batch-table td.marks .mark + .mark { margin-left: 0.3rem; }
+.mark.muted { color: var(--muted); }
+.receptor-head .summary-top { align-items: center; }
+.receptor-head .controls { margin-top: 0.6rem; }
+.partner-pick { color: var(--muted); display: flex; gap: 0.4rem; align-items: center; font-size: 13px; }
+.partner-pick select { max-width: min(36rem, 60vw); font-size: 13px; }
+.pair-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.one-col { display: grid; grid-template-columns: minmax(0, 1fr); }
+.chain-part { min-width: 0; display: grid; gap: 1rem; }
+.sec { display: grid; gap: 1rem; }
+.chain-tag { font: 500 12px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0.05rem 0.4rem; margin-left: 0.4rem; vertical-align: 0.1em; white-space: nowrap; }
+/* the two chains sit side by side when the detail pane is wide enough */
+.detail-pane { container-type: inline-size; }
+@container (max-width: 760px) { .pair-cols { grid-template-columns: minmax(0, 1fr); } }
+#batch-table td.id { max-width: 14ch; }
+#batch-table td, #batch-table th { padding-inline: 0.4rem; }
+.pair-cols .summary-top h2 { font-size: 1rem; overflow-wrap: anywhere; }

@@ -7,6 +7,7 @@ pub mod annotate;
 pub mod export;
 pub mod formats;
 pub mod input;
+pub mod pairing;
 pub mod props;
 pub mod refs;
 pub mod seq;
@@ -84,10 +85,23 @@ pub fn choose_allele(i: usize, seg: &str, call: &str) -> Result<String, JsError>
     session::with(|s| s.choose_allele(i, seg, call)).map(|r| json(&r)).ok_or_else(missing)
 }
 
-/// Chains grouped by cell or clone.
+/// Chains grouped into receptors (heavy + light, β + α), with how each pair was found.
 #[wasm_bindgen]
-pub fn pairs() -> String {
-    json(&session::with(|s| view::pairs(&s.results)))
+pub fn receptors() -> String {
+    json(&session::with(|s| s.receptors()))
+}
+
+/// Pair chain `i` with `j` (-1: keep `i` alone, -2: back to the automatic pairing). Returns the receptors.
+#[wasm_bindgen]
+pub fn set_partner(i: usize, j: i32) -> Result<String, JsError> {
+    session::with(|s| s.set_partner(i, j as i64)).ok_or_else(|| JsError::new("these chains can't be paired"))?;
+    Ok(receptors())
+}
+
+/// Chains that could pair with `i`: unpaired first.
+#[wasm_bindgen]
+pub fn partner_candidates(i: usize) -> String {
+    json(&session::with(|s| s.candidates(i)))
 }
 
 /// Everything shown for sequence `i`; `per`: alignment columns per block; `partner`: the 3D

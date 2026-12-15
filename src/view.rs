@@ -1,4 +1,4 @@
-//! What the page shows, ready to draw: table rows, cell/clone pairs, and one sequence's detail
+//! What the page shows, ready to draw: table rows and one sequence's detail
 //! (alignment blocks, region strip, hydropathy curve, mutation lists, sequence list).
 //! The page only turns these into HTML.
 
@@ -71,67 +71,6 @@ pub fn row(r: &Annotation) -> Row {
             if parts.is_empty() { "full".into() } else { parts.join(", ") }
         }),
     }
-}
-
-// ---------- pairs ----------
-
-/// Chains of one cell (or clone): heavy/β/δ on the left, light/α/γ on the right.
-#[derive(Debug, Serialize)]
-pub struct PairGroup {
-    pub key: String,
-    /// clone ids of a cell's chains
-    pub clones: Vec<String>,
-    pub heavy: Vec<usize>,
-    pub light: Vec<usize>,
-    /// "no light/α/γ chain", "2 heavy/β/δ chains" …
-    pub flags: Vec<String>,
-}
-
-pub fn pairs(rs: &[Annotation]) -> Vec<PairGroup> {
-    let mut order: Vec<String> = Vec::new();
-    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
-    for (i, r) in rs.iter().enumerate() {
-        let key = match (r.meta.get("cell_id"), r.meta.get("clone_id")) {
-            (Some(c), _) => format!("cell {c}"),
-            (None, Some(c)) => format!("clone {c}"),
-            _ => continue,
-        };
-        if !groups.contains_key(&key) {
-            order.push(key.clone());
-        }
-        groups.entry(key).or_default().push(i);
-    }
-    order
-        .into_iter()
-        .map(|key| {
-            let idx = &groups[&key];
-            let (heavy, light): (Vec<usize>, Vec<usize>) = idx.iter().partition(|&&i| is_heavy_like(rs[i].locus.as_deref()));
-            let mut flags = Vec::new();
-            if heavy.is_empty() {
-                flags.push("no heavy/β/δ chain".to_string());
-            }
-            if light.is_empty() {
-                flags.push("no light/α/γ chain".to_string());
-            }
-            if heavy.len() > 1 {
-                flags.push(format!("{} heavy/β/δ chains", heavy.len()));
-            }
-            if light.len() > 1 {
-                flags.push(format!("{} light/α/γ chains", light.len()));
-            }
-            let mut clones: Vec<String> = Vec::new();
-            if key.starts_with("cell") {
-                for &i in idx {
-                    if let Some(c) = rs[i].meta.get("clone_id") {
-                        if !clones.contains(c) {
-                            clones.push(c.clone());
-                        }
-                    }
-                }
-            }
-            PairGroup { key, clones, heavy, light, flags }
-        })
-        .collect()
 }
 
 // ---------- detail ----------

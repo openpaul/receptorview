@@ -29,8 +29,9 @@ const call = (fn, ...args) => new Promise((resolve, reject) => {
 
 // ---------- state ----------
 let rows = [];        // table rows, one per input record
-let selected = 0;
-let view = "table";   // table | pairs (pairs only with cell_id / clone_id)
+let receptors = [];   // chains grouped into receptors (from pairing.rs)
+let selected = 0;     // the selected chain; the detail shows its receptor
+let view = "receptors"; // receptors | chains
 let input = null;     // {text, info}: what the worker holds as input
 let runToken = 0;
 let detailToken = 0;
@@ -40,7 +41,9 @@ const seqEl = $("#seq");
 /** The status line: in the input card and under the list. */
 const setStatus = (text) => { $("#status").textContent = text; $("#list-status").textContent = text; };
 const scheme = () => $("#scheme").value;
-const hasPairs = () => rows.some((r) => r.cell_id || r.clone_id);
+/** The receptor that holds chain `i`. */
+const receptorOf = (i) => receptors.find((x) => x.heavy === i || x.light === i || x.extra.includes(i));
+const refreshReceptors = async () => { receptors = await call("receptors"); };
 
 // ---------- annotation ----------
 async function run() {
@@ -71,9 +74,10 @@ async function run() {
     return;
   }
   rows = out;
+  await refreshReceptors();
+  if (token !== runToken) return;
   selected = Math.max(0, Math.min(selected, rows.length - 1));
   if (rows.length) showInput = false;
-  if (view === "pairs" && !hasPairs()) view = "table";
   const n = rows.length;
   const failed = rows.filter((r) => r.error).length;
   setStatus(!n ? input.info || "No sequences found"
@@ -250,54 +254,101 @@ const setWide = (on) => {
 $("#widen").addEventListener("click", () => setWide(!workspace.classList.contains("wide")));
 
 // ---------- results list ----------
-document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { view = b.dataset.view; render(); }));
+document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { view = b.dataset.view; sort = { key: null, dir: 1 }; render(); }));
 
 let sort = { key: null, dir: 1 }; // dir 1 ascending, -1 descending
-let order = [];                   // indices of rows as listed: filtered, then sorted
+let order = [];                   // what the list shows, filtered then sorted: receptor or chain indices
 
 const prodState = (r) => (r.error ? "failed" : r.productive === true ? "productive" : r.productive === false ? "non-productive" : "n/a");
-/** The text a row is matched against by the filter. */
+/** The text a chain is matched against by the filter. */
 const haystack = (r) => [r.id, r.locus, r.v?.call, r.d?.call, r.j?.call, r.c_call, r.isotype, r.cdr3_aa, r.cell_id, r.clone_id, prodState(r)]
   .filter(Boolean).join(" ").toLowerCase();
+const chainsOf = (x) => [x.heavy, x.light, ...x.extra].filter((i) => i != null);
+const isPair = (x) => x.heavy != null && x.light != null;
 
-/** List columns. `wide`: only shown in the expanded list. `when`: only if the data has it. `sort`: value to sort by. */
-const COLUMNS = [
-  { key: "#", title: "Row number in the input", wide: true, sort: (r, i) => i, cell: (r, i) => `<td class="num">${i + 1}</td>` },
-  { key: "ID", sort: (r) => r.id.toLowerCase(), cell: (r) => `<td class="id" title="${esc(r.id)}">${esc(r.id)}</td>` },
-  { key: "Cell", wide: true, when: () => rows.some((r) => r.cell_id), sort: (r) => r.cell_id ?? "", cell: (r) => `<td class="mono">${esc(r.cell_id)}</td>` },
-  { key: "Clone", wide: true, when: () => rows.some((r) => r.clone_id), sort: (r) => r.clone_id ?? "", cell: (r) => `<td class="mono">${esc(r.clone_id)}</td>` },
-  { key: "Locus", wide: true, sort: (r) => r.locus ?? "~", cell: (r) => `<td${titleAttr(r.locus)}>${esc(r.locus ?? "–")}</td>` },
-  { key: "V", sort: (r) => r.v?.call ?? "~", cell: (r) => `<td class="mono">${callOf(r.v)}</td>` },
-  { key: "D", wide: true, when: () => rows.some((r) => r.d), sort: (r) => r.d?.call ?? "~", cell: (r) => `<td class="mono">${r.d ? callOf(r.d) : ""}</td>` },
-  { key: "J", sort: (r) => r.j?.call ?? "~", cell: (r) => `<td class="mono">${callOf(r.j)}</td>` },
-  { key: "Isotype", wide: true, when: () => rows.some((r) => r.c_call), sort: (r) => r.isotype ?? "~", cell: (r) => `<td title="${esc(r.c_call)}">${esc(r.isotype)}</td>` },
-  { key: "CDR3 (aa)", sort: (r) => r.cdr3_aa ?? "~", cell: (r) => `<td class="mono">${esc(r.cdr3_aa ?? "–")}</td>` },
-  { key: "CDR3 length", title: "CDR3 length in amino acids", wide: true, sort: (r) => r.cdr3_aa?.length ?? -1, cell: (r) => `<td class="num">${r.cdr3_aa?.length ?? "–"}</td>` },
-  { key: "Productive", short: "Prod.", sort: (r) => prodState(r), cell: (r) => `<td>${workspace.classList.contains("wide") ? prodBadge(r) : prodMark(r)}</td>` },
-  { key: "V SHM", short: "SHM", sort: (r) => r.v_shm ?? -1, cell: (r) => `<td class="num mono">${pct(r.v_shm)}</td>` },
-  { key: "Completed", wide: true, sort: (r) => r.completed ?? "", cell: (r) => `<td>${r.completed == null ? "–" : r.completed === "full" ? "full" : badge("neutral", r.completed)}</td>` },
-];
-const columns = () => {
-  const wide = workspace.classList.contains("wide");
-  return COLUMNS.filter((c) => (wide || !c.wide) && (!c.when || c.when()));
+/** How a receptor's chains were put together: [short label, class]. */
+const HOW = {
+  cell: ["cell", "good", "Same cell_id"],
+  clone: ["clone", "good", "Same clone_id, one chain of each type"],
+  name: ["name", "good", "The names match once the chain marker (HC/LC, VH/VL, …) is removed"],
+  manual: ["you", "good", "Paired by you"],
+  order: ["check", "warn", "Only next to each other in the input: check that they belong together"],
+  none: ["–", "muted", "No partner"],
+};
+const howMark = (x) => {
+  const [label, cls, title] = HOW[x.how] ?? HOW.none;
+  return `<span class="how ${cls}" title="${esc(`${title}${x.reason ? `\n${x.reason}` : ""}`)}">${label}</span>`;
 };
 
-/** Which rows the list shows, in what order. Display only: sorting and filtering what is already on screen. */
+/** Status filter: one test for chains and receptors. */
+const STATUS = {
+  productive: (is) => is.every((i) => prodState(rows[i]) === "productive"),
+  "non-productive": (is) => is.some((i) => prodState(rows[i]) === "non-productive"),
+  failed: (is) => is.some((i) => rows[i].error),
+  paired: (is, x) => isPair(x),
+  unpaired: (is, x) => !isPair(x),
+  check: (is, x) => !x.confident,
+};
+
+/** List columns. `wide`: only in the expanded list. `when`: only if the data has it. `sort`: value to sort by. */
+const CHAIN_COLUMNS = [
+  { key: "#", title: "Row number in the input", wide: true, sort: (i) => i, cell: (i) => `<td class="num">${i + 1}</td>` },
+  { key: "ID", sort: (i) => rows[i].id.toLowerCase(), cell: (i) => `<td class="id" title="${esc(rows[i].id)}">${esc(rows[i].id)}</td>` },
+  { key: "Cell", wide: true, when: () => rows.some((r) => r.cell_id), sort: (i) => rows[i].cell_id ?? "", cell: (i) => `<td class="mono">${esc(rows[i].cell_id)}</td>` },
+  { key: "Clone", wide: true, when: () => rows.some((r) => r.clone_id), sort: (i) => rows[i].clone_id ?? "", cell: (i) => `<td class="mono">${esc(rows[i].clone_id)}</td>` },
+  { key: "Locus", wide: true, sort: (i) => rows[i].locus ?? "~", cell: (i) => `<td${titleAttr(rows[i].locus)}>${esc(rows[i].locus ?? "–")}</td>` },
+  { key: "V", sort: (i) => rows[i].v?.call ?? "~", cell: (i) => `<td class="mono">${callOf(rows[i].v)}</td>` },
+  { key: "D", wide: true, when: () => rows.some((r) => r.d), sort: (i) => rows[i].d?.call ?? "~", cell: (i) => `<td class="mono">${rows[i].d ? callOf(rows[i].d) : ""}</td>` },
+  { key: "J", sort: (i) => rows[i].j?.call ?? "~", cell: (i) => `<td class="mono">${callOf(rows[i].j)}</td>` },
+  { key: "Isotype", wide: true, when: () => rows.some((r) => r.c_call), sort: (i) => rows[i].isotype ?? "~", cell: (i) => `<td title="${esc(rows[i].c_call)}">${esc(rows[i].isotype)}</td>` },
+  { key: "CDR3 (aa)", sort: (i) => rows[i].cdr3_aa ?? "~", cell: (i) => `<td class="mono cdr3">${esc(rows[i].cdr3_aa ?? "–")}</td>` },
+  { key: "CDR3 length", title: "CDR3 length in amino acids", wide: true, sort: (i) => rows[i].cdr3_aa?.length ?? -1, cell: (i) => `<td class="num">${rows[i].cdr3_aa?.length ?? "–"}</td>` },
+  { key: "Productive", short: "Prod.", sort: (i) => prodState(rows[i]), cell: (i) => `<td>${wide() ? prodBadge(rows[i]) : prodMark(rows[i])}</td>` },
+  { key: "V SHM", short: "SHM", sort: (i) => rows[i].v_shm ?? -1, cell: (i) => `<td class="num mono">${pct(rows[i].v_shm)}</td>` },
+  { key: "Completed", wide: true, sort: (i) => rows[i].completed ?? "", cell: (i) => `<td>${rows[i].completed == null ? "–" : rows[i].completed === "full" ? "full" : badge("neutral", rows[i].completed)}</td>` },
+  { key: "Pairing", title: "How this chain was paired", sort: (i) => receptorOf(i)?.how ?? "", cell: (i) => `<td>${receptorOf(i) ? howMark(receptorOf(i)) : ""}</td>` },
+];
+// receptor columns: H is the heavy, β or δ chain, L the light, α or γ chain
+const hv = (x, f) => (x.heavy == null ? undefined : f(rows[x.heavy]));
+const lv = (x, f) => (x.light == null ? undefined : f(rows[x.light]));
+const RECEPTOR_COLUMNS = [
+  { key: "Receptor", title: "Cell id, shared name, or the chain's own name", sort: (k) => receptors[k].name.toLowerCase(),
+    cell: (k) => `<td class="id" title="${esc(receptors[k].name)}">${esc(receptors[k].name)}${receptors[k].flags.length ? ` <span class="mark bad" title="${esc(receptors[k].flags.join("\n"))}">!</span>` : ""}</td>` },
+  { key: "H locus", title: "Locus of the heavy, β or δ chain", wide: true, sort: (k) => hv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${esc(hv(receptors[k], (r) => r.locus) ?? "–")}</td>` },
+  { key: "H V", title: "V gene of the heavy, β or δ chain", sort: (k) => hv(receptors[k], (r) => r.v?.call) ?? "~", cell: (k) => `<td class="mono">${hv(receptors[k], (r) => callOf(r.v)) ?? "–"}</td>` },
+  { key: "H J", title: "J gene of the heavy, β or δ chain", wide: true, sort: (k) => hv(receptors[k], (r) => r.j?.call) ?? "~", cell: (k) => `<td class="mono">${hv(receptors[k], (r) => callOf(r.j)) ?? "–"}</td>` },
+  { key: "Isotype", wide: true, when: () => rows.some((r) => r.c_call), sort: (k) => hv(receptors[k], (r) => r.isotype) ?? "~", cell: (k) => `<td>${esc(hv(receptors[k], (r) => r.isotype) ?? "")}</td>` },
+  { key: "H CDR3", title: "CDR3 (aa) of the heavy, β or δ chain", sort: (k) => hv(receptors[k], (r) => r.cdr3_aa) ?? "~", cell: (k) => `<td class="mono cdr3">${esc(hv(receptors[k], (r) => r.cdr3_aa) ?? "–")}</td>` },
+  { key: "L locus", title: "Locus of the light, α or γ chain", wide: true, sort: (k) => lv(receptors[k], (r) => r.locus) ?? "~", cell: (k) => `<td>${esc(lv(receptors[k], (r) => r.locus) ?? "–")}</td>` },
+  { key: "L V", title: "V gene of the light, α or γ chain", sort: (k) => lv(receptors[k], (r) => r.v?.call) ?? "~", cell: (k) => `<td class="mono">${lv(receptors[k], (r) => callOf(r.v)) ?? "–"}</td>` },
+  { key: "L J", title: "J gene of the light, α or γ chain", wide: true, sort: (k) => lv(receptors[k], (r) => r.j?.call) ?? "~", cell: (k) => `<td class="mono">${lv(receptors[k], (r) => callOf(r.j)) ?? "–"}</td>` },
+  { key: "L CDR3", title: "CDR3 (aa) of the light, α or γ chain", sort: (k) => lv(receptors[k], (r) => r.cdr3_aa) ?? "~", cell: (k) => `<td class="mono cdr3">${esc(lv(receptors[k], (r) => r.cdr3_aa) ?? "–")}</td>` },
+  { key: "Productive", short: "Prod.", title: "Productive: heavy / light", sort: (k) => chainsOf(receptors[k]).map((i) => prodState(rows[i])).join(),
+    cell: (k) => `<td class="marks">${[receptors[k].heavy, receptors[k].light].map((i) => (i == null ? `<span class="mark muted">·</span>` : prodMark(rows[i]))).join("")}</td>` },
+  { key: "V SHM", short: "SHM", title: "V gene somatic hypermutation: heavy / light", wide: true, sort: (k) => hv(receptors[k], (r) => r.v_shm) ?? -1,
+    cell: (k) => `<td class="num mono">${[receptors[k].heavy, receptors[k].light].map((i) => (i == null ? "–" : pct(rows[i].v_shm))).join(" / ")}</td>` },
+  { key: "Pairing", title: "How the chains were put together", sort: (k) => receptors[k].how, cell: (k) => `<td>${howMark(receptors[k])}</td>` },
+];
+const wide = () => workspace.classList.contains("wide");
+const columns = () => (view === "chains" ? CHAIN_COLUMNS : RECEPTOR_COLUMNS).filter((c) => (wide() || !c.wide) && (!c.when || c.when()));
+
+/** Which items the list shows, in what order. Display only: sorting and filtering what is already on screen. */
 function computeOrder() {
   const words = $("#filter").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const status = $("#status-filter").value;
-  let idx = rows.map((_, i) => i).filter((i) => {
-    const r = rows[i];
-    if (status && prodState(r) !== status) return false;
+  const status = STATUS[$("#status-filter").value];
+  const chainView = view === "chains";
+  let idx = (chainView ? rows : receptors).map((_, k) => k).filter((k) => {
+    const x = chainView ? receptorOf(k) : receptors[k];
+    const is = chainView ? [k] : chainsOf(x);
+    if (status && !(x && status(is, x))) return false;
     if (!words.length) return true;
-    const h = haystack(r);
+    const h = is.map((i) => haystack(rows[i])).join(" ") + (x ? ` ${x.name.toLowerCase()} ${x.how}` : "");
     return words.every((w) => h.includes(w));
   });
-  const col = COLUMNS.find((c) => c.key === sort.key);
+  const col = (chainView ? CHAIN_COLUMNS : RECEPTOR_COLUMNS).find((c) => c.key === sort.key);
   if (col) {
-    const v = (i) => col.sort(rows[i], i);
     idx.sort((a, b) => {
-      const x = v(a), y = v(b);
+      const x = col.sort(a), y = col.sort(b);
       return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sort.dir || a - b;
     });
   }
@@ -308,25 +359,25 @@ $("#status-filter").addEventListener("change", () => renderList());
 
 function render() {
   layout();
-  const n = rows.length;
   document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  $(".view-toggle").classList.toggle("hidden", !hasPairs());
   renderList();
   renderDetail();
 }
 
 function renderList() {
   computeOrder();
-  const n = rows.length;
-  $("#batch-count").textContent = order.length === n ? plural(n, "sequence") : `${order.length} of ${n}`;
-  $(".table-wrap", $("#batch")).classList.toggle("hidden", view !== "table");
-  $("#pairs").classList.toggle("hidden", view !== "pairs");
-  if (view === "pairs") renderPairs();
-  else renderTable();
+  const total = view === "chains" ? rows.length : receptors.length;
+  const what = view === "chains" ? "chain" : "receptor";
+  const paired = receptors.filter(isPair).length;
+  $("#batch-count").textContent = order.length === total ? `${plural(total, what)}${view === "receptors" ? ` · ${paired} paired` : ""}` : `${order.length} of ${plural(total, what)}`;
+  renderTable();
 }
 
+/** The chain to select for a list item. */
+const chainOfItem = (k) => (view === "chains" ? k : receptors[k].heavy ?? receptors[k].light ?? receptors[k].extra[0]);
+
 function select(i, { scroll = true } = {}) {
-  if (workspace.classList.contains("wide")) workspace.classList.remove("wide"), ($("#widen").textContent = "Expand");
+  if (wide()) workspace.classList.remove("wide"), ($("#widen").textContent = "Expand");
   selected = i;
   showInput = false;
   render();
@@ -336,16 +387,16 @@ function select(i, { scroll = true } = {}) {
 
 // move through the list with the arrow keys or j / k, unless typing somewhere
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && workspace.classList.contains("wide")) return setWide(false);
+  if (e.key === "Escape" && wide()) return setWide(false);
   if (e.altKey || e.ctrlKey || e.metaKey || !rows.length || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
   const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
-  if (!step) return;
+  if (!step || !order.length) return;
   e.preventDefault();
-  const list = view === "pairs" ? [...document.querySelectorAll("#pairs .pair-chain")].map((c) => +c.dataset.i) : order;
-  if (!list.length) return;
-  const at = list.indexOf(selected);
+  const list = order.map(chainOfItem);
+  const cur = view === "chains" ? selected : chainOfItem(receptors.indexOf(receptorOf(selected)));
+  const at = list.indexOf(cur);
   const next = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + step))];
-  if (next !== selected) select(next);
+  if (next !== cur) select(next);
 });
 
 const badge = (cls, text, title = gloss(text)) => `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
@@ -356,7 +407,7 @@ const prodBadge = (r) => r.error ? badge("bad", "not annotated", r.error)
 const prodMark = (r) => {
   const st = prodState(r);
   const [sign, cls] = { productive: ["✓", "good"], "non-productive": ["✗", "bad"], failed: ["!", "bad"] }[st] ?? ["–", "muted"];
-  return `<span class="mark ${cls}" title="${esc(r.error ?? (gloss(st) ? `${st}: ${gloss(st)}` : st))}">${sign}</span>`;
+  return `<span class="mark ${cls}" title="${esc(`${r.locus ?? ""} ${r.error ?? (gloss(st) ? `${st}: ${gloss(st)}` : st)}`.trim())}">${sign}</span>`;
 };
 const callOf = (h) => `${esc(h?.call ?? "–")}${h?.forced ? " ✎" : ""}`;
 
@@ -364,10 +415,11 @@ function renderTable() {
   const cols = columns();
   const t = $("#batch-table");
   const arrow = (c) => (sort.key === c.key ? (sort.dir > 0 ? " ▲" : " ▼") : "");
-  t.innerHTML = `<thead><tr>${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!workspace.classList.contains("wide") && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead>
-  <tbody>${order.map((i) => `<tr data-i="${i}" class="${i === selected ? "selected" : ""}">${cols.map((c) => c.cell(rows[i], i)).join("")}</tr>`).join("")}</tbody>`;
-  if (!order.length) t.insertAdjacentHTML("beforeend", `<tbody><tr><td colspan="${cols.length}" class="empty">No sequence matches the filter.</td></tr></tbody>`);
-  t.querySelectorAll("tbody tr[data-i]").forEach((tr) => tr.addEventListener("click", () => select(+tr.dataset.i)));
+  const current = view === "chains" ? selected : receptors.indexOf(receptorOf(selected));
+  t.innerHTML = `<thead><tr>${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!wide() && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead>
+  <tbody>${order.map((k) => `<tr data-k="${k}" class="${k === current ? "selected" : ""}${view === "receptors" && !receptors[k].confident ? " unsure" : ""}">${cols.map((c) => c.cell(k)).join("")}</tr>`).join("")}</tbody>`;
+  if (!order.length) t.insertAdjacentHTML("beforeend", `<tbody><tr><td colspan="${cols.length}" class="empty">Nothing matches the filter.</td></tr></tbody>`);
+  t.querySelectorAll("tbody tr[data-k]").forEach((tr) => tr.addEventListener("click", () => select(chainOfItem(+tr.dataset.k))));
   // a header click sorts ascending, then descending, then back to the input order
   t.querySelectorAll("th[data-sort]").forEach((th) => th.addEventListener("click", () => {
     const k = th.dataset.sort;
@@ -377,67 +429,119 @@ function renderTable() {
   t.querySelector("tr.selected")?.scrollIntoView({ block: "nearest" });
 }
 
-/** Chains grouped by cell (or clone), side by side. Groups with no chain left after filtering are hidden. */
-async function renderPairs() {
-  const shown = new Set(order);
-  const groups = (await call("pairs")).filter((g) => [...g.heavy, ...g.light].some((i) => shown.has(i)));
-  const chain = (i) => {
-    const r = rows[i];
-    return `<div class="pair-chain${i === selected ? " selected" : ""}" data-i="${i}">
-      <div>${badge("neutral", r.locus ?? "?")} ${prodBadge(r)}</div>
-      <div class="mono">${esc(r.v?.call ?? "–")} · ${esc(r.j?.call ?? "–")}</div>
-      <div class="mono big-cdr3">${esc(r.cdr3_aa ?? (r.error ? "not annotated" : "–"))}</div>
-      <div class="muted">${r.v_shm != null ? `${ab("V SHM")} ${pct(r.v_shm)}` : ""} · ${esc(r.id)}</div></div>`;
-  };
-  const side = (idx) => idx.map(chain).join("") || '<p class="empty">–</p>';
-  const el = $("#pairs");
-  el.innerHTML = `<p class="muted">${plural(groups.length, "group")} · left: ${["IGH", "TRB", "TRD"].map((l) => ab(l)).join(" / ")}, right: ${["IGK", "IGL", "TRA", "TRG"].map((l) => ab(l)).join(" / ")}</p>` + groups.map((g) => `<div class="pair">
-      <div class="pair-head"><strong class="mono">${esc(g.key)}</strong>${g.clones.length ? ` <span class="muted">clone ${esc(g.clones.join(", "))}</span>` : ""}
-        ${g.flags.map((f) => badge("bad", f)).join(" ")}</div>
-      <div class="pair-body"><div>${side(g.heavy)}</div><div>${side(g.light)}</div></div></div>`).join("");
-  el.querySelectorAll(".pair-chain").forEach((c) => c.addEventListener("click", () => select(+c.dataset.i)));
-  el.querySelector(".pair-chain.selected")?.scrollIntoView({ block: "nearest" });
-}
+// ---------- detail: the selected chain's receptor, chains side by side ----------
+const ROLE = { IGH: "heavy", IGK: "κ light", IGL: "λ light", TRB: "β", TRA: "α", TRD: "δ", TRG: "γ" };
+/** "IGH heavy chain" label for card titles. */
+const chainTag = (r) => `<span class="chain-tag" title="${esc(r.id)}">${esc(r.locus ?? r.chain ?? "")}${ROLE[r.locus ?? r.chain] ? ` ${ROLE[r.locus ?? r.chain]}` : ""} · ${esc(r.id.split(/\s/)[0])}</span>`;
 
-// ---------- detail ----------
 async function renderDetail() {
   const token = ++detailToken;
   const el = $("#detail");
-  const i = selected;
-  if (!rows[i]) { el.innerHTML = ""; return; }
+  const x = receptorOf(selected);
+  if (!rows[selected] || !x) { el.innerHTML = ""; return; }
+  const chains = [x.heavy, x.light].filter((i) => i != null);
+  const anchor = x.heavy ?? x.light;
   const per = $("#main").clientWidth > 1150 ? 120 : 60;
-  let d;
+  let ds, cands;
   try {
-    d = await call("detail", i, per, partners.get(i) ?? -1);
+    [ds, cands] = await Promise.all([
+      Promise.all(chains.map((i) => call("detail", i, per, partners.get(i) ?? -1))),
+      call("partner_candidates", anchor),
+    ]);
   } catch {
     return; // the input changed meanwhile
   }
   if (token !== detailToken) return;
-  const r = d.r;
-  const parts = r.error ? [
-    ["Overview", summaryCard(d)],
-    ["Sequences & downloads", sequencesCard(d)],
-  ] : [
-    ["Overview", summaryCard(d)],
-    [r.input_type === "aa" ? "Numbering" : "Alignment", d.alignment ? alignmentCard(d) : d.numbered ? numberedCard(d) : ""],
-    ["Mutations & developability", `<div class="two">${mutationsCard(d)}${developabilityCard(d)}</div>`],
-    ["3D structure", d.structure ? structureCard(d.structure) : ""],
-    ["Sequences & downloads", sequencesCard(d)],
-  ].filter(([, html]) => html && html !== '<div class="two"></div>');
+  const both = ds.length === 2;
+  const part = (k, html) => (html ? `<div class="chain-part" data-chain="${chains[k]}">${html}</div>` : "");
+  const side = (fn) => { const ps = ds.map((d, k) => part(k, fn(d))).filter(Boolean); return ps.length ? `<div class="${both ? "pair-cols" : "one-col"}">${ps.join("")}</div>` : ""; };
+  const stack = (fn) => ds.map((d, k) => part(k, fn(d))).join("");
+  const ok = ds.filter((d) => !d.r.error);
+  const st = ds.findIndex((d) => d.structure);
+  const parts = [
+    ["Overview", receptorHead(x, cands) + side(summaryCard)],
+    [ok.some((d) => d.r.input_type === "aa") && !ok.some((d) => d.alignment) ? "Numbering" : "Alignment", stack((d) => d.r.error ? "" : d.alignment ? alignmentCard(d) : d.numbered ? numberedCard(d) : "")],
+    ["Mutations", side(mutationsCard)],
+    ["Developability", side(developabilityCard)],
+    ["3D structure", st >= 0 ? `<div class="chain-part" data-chain="${chains[st]}">${structureCard(ds[st].structure)}</div>` : ""],
+    ["Sequences & downloads", stack(sequencesCard)],
+  ].filter(([, html]) => html);
   const nav = parts.length > 2 ? `<nav class="secnav">${parts.map(([label], k) => `<a href="#" data-sec="${k}">${label}</a>`).join("")}</nav>` : "";
   el.innerHTML = `<article class="seq">${nav}${parts.map(([, html], k) => `<div class="sec" data-sec="${k}">${html}</div>`).join("")}</article>`;
-  bindDetail(el.firstElementChild, d, i);
+  const art = el.firstElementChild;
+  art.querySelectorAll(".secnav a").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    art.querySelector(`.sec[data-sec="${a.dataset.sec}"]`).scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  bindReceptorHead(art, x, anchor);
+  art.querySelectorAll(".chain-part").forEach((p) => {
+    const i = +p.dataset.chain;
+    bindChain(p, ds[chains.indexOf(i)], i);
+  });
 }
 
-function bindDetail(el, d, i) {
-  el.querySelectorAll(".secnav a").forEach((a) => a.addEventListener("click", (e) => {
-    e.preventDefault();
-    el.querySelector(`.sec[data-sec="${a.dataset.sec}"]`).scrollIntoView({ behavior: "smooth", block: "start" });
-  }));
+/** The receptor's name, how its chains were paired, and the partner controls. */
+function receptorHead(x, cands) {
+  const anchor = x.heavy ?? x.light;
+  const other = x.heavy === anchor ? x.light : x.heavy;
+  const [label, cls, title] = HOW[x.how] ?? HOW.none;
+  const name = (i) => esc(rows[i].id.split(/\s/)[0]);
+  const opt = (c) => `<option value="${c.i}">${esc(c.id)} · ${esc(c.locus)} ${esc(c.v ?? "")} ${esc(c.cdr3_aa ?? "")}${c.paired_in ? ` (now in ${esc(c.paired_in)})` : ""}</option>`;
+  const free = cands.filter((c) => !c.paired_in && c.i !== other);
+  const taken = cands.filter((c) => c.paired_in && c.i !== other);
+  const picker = rows[anchor].error ? "" : `<label class="partner-pick">${other != null ? "Partner" : "Find a partner"}
+      <select data-partner-of="${anchor}" title="Choose the chain that belongs with ${name(anchor)}">
+        ${other != null ? `<option value="${other}" selected>${name(other)} · ${esc(rows[other].locus ?? "")}</option>` : `<option value="" selected>${cands.length ? "choose a chain…" : "no chain of the other type in the input"}</option>`}
+        ${other != null ? `<option value="-1">keep ${name(anchor)} alone</option>` : ""}
+        ${x.how === "manual" ? `<option value="-2">↺ back to the automatic pairing</option>` : ""}
+        ${free.length ? `<optgroup label="without a partner">${free.map(opt).join("")}</optgroup>` : ""}
+        ${taken.length ? `<optgroup label="already paired (moves it here)">${taken.map(opt).join("")}</optgroup>` : ""}
+      </select></label>`;
+  return `<section class="card receptor-head">
+    <div class="summary-top">
+      <h2>${esc(x.name)}</h2>
+      <span class="how ${cls}" title="${esc(title)}">${isPair(x) ? (x.how === "order" ? "suggested pair" : `paired by ${label === "you" ? "you" : label}`) : "single chain"}</span>
+      ${x.flags.map((f) => badge("bad", f, "")).join(" ")}
+      <span class="muted">${esc(x.reason)}</span>
+    </div>
+    <div class="controls">
+      ${picker}
+      ${!x.confident && isPair(x) ? `<button type="button" class="mini" data-confirm="${anchor}:${other}" title="Keep these two together: the pair counts as chosen by you">Confirm pair</button>` : ""}
+      ${x.extra.length ? `<span class="muted">Also in this cell: ${x.extra.map((i) => `<a href="#" data-goto="${i}">${name(i)} (${esc(rows[i].locus ?? "?")})</a>`).join(", ")}</span>` : ""}
+    </div>
+  </section>`;
+}
+
+async function setPartner(i, j) {
+  try {
+    receptors = await call("set_partner", i, j);
+  } catch (e) {
+    setStatus(e.message);
+    return;
+  }
+  selected = i;
+  render();
+}
+
+function bindReceptorHead(el, x, anchor) {
+  el.querySelector("select[data-partner-of]")?.addEventListener("change", (e) => {
+    const v = e.target.value;
+    if (v !== "" && +v !== (x.heavy === anchor ? x.light : x.heavy)) setPartner(anchor, +v);
+  });
+  el.querySelector("[data-confirm]")?.addEventListener("click", (e) => {
+    const [a, b] = e.target.dataset.confirm.split(":").map(Number);
+    setPartner(a, b);
+  });
+  el.querySelectorAll("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); select(+a.dataset.goto); }));
+}
+
+/** Events inside one chain's part of the detail. */
+function bindChain(el, d, i) {
   el.querySelectorAll("select.gene-pick").forEach((sel) => sel.addEventListener("change", async () => {
     if (sel.value === "__keep") return;
     sel.disabled = true;
     rows[i] = await call("choose_allele", i, sel.dataset.seg, sel.value);
+    await refreshReceptors();
     render();
   }));
   el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async (e) => {
@@ -523,10 +627,10 @@ const blocksHTML = (blocks) => blocks.map((block) => `<div class="aln-block">${b
   `<div class="lab"${titleAttr(row.label)}>${esc(row.label)}</div><div class="row ${row.class}">${row.cells.map((c) =>
     `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
 
-function alignmentCard({ alignment: a }) {
+function alignmentCard({ r, alignment: a }) {
   const filled = [a.filled_5 && `${a.filled_5} nt 5′`, a.filled_3 && `${a.filled_3} nt 3′`].filter(Boolean);
   return `<section class="card">
-    <div class="section-head"><h2>Alignment to germline</h2></div>
+    <div class="section-head"><h2>Alignment to germline ${chainTag(r)}</h2></div>
     <div class="aln-legend">
       <span><i style="background:var(--mut-r)"></i>${ab("replacement")}</span>
       <span><i style="background:var(--mut-s)"></i>${ab("silent")}</span>
@@ -542,8 +646,8 @@ function alignmentCard({ alignment: a }) {
   </section>`;
 }
 
-function numberedCard({ numbered: a }) {
-  return `<section class="card"><div class="section-head"><h2>Numbered sequence</h2></div>
+function numberedCard({ r, numbered: a }) {
+  return `<section class="card"><div class="section-head"><h2>Numbered sequence ${chainTag(r)}</h2></div>
     ${a.vernier ? `<div class="aln-legend"><span><u class="vernier-key">X</u> ${ab("Vernier", "Vernier residue")} (Foote &amp; Winter)</span></div>` : ""}
     <div class="aln">${blocksHTML(a.blocks)}</div></section>`;
 }
@@ -564,14 +668,14 @@ function mutationsCard({ r, aa_changes, vernier_changed, mutations }) {
       ${mutations.map((m) => `<tr><td${titleAttr(m.segment)}>${m.segment}</td><td class="mono">${m.g_pos}</td><td class="mono">${esc(m.change)}</td><td${titleAttr(m.kind)}>${m.kind}</td><td${titleAttr(m.region)}>${m.region}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa)}</td></tr>`).join("")}
       </tbody></table></div></details>`
     : `<p class="empty">No mutations relative to the assigned germline.</p>`;
-  return `<section class="card"><h3>Somatic mutations</h3>${rs}${aaList}${vernier}${table}</section>`;
+  return `<section class="card"><h3>Somatic mutations ${chainTag(r)}</h3>${rs}${aaList}${vernier}${table}</section>`;
 }
 
 function developabilityCard({ r, hydro, liabilities }) {
   const p = r.properties;
   if (!p) return "";
   return `<section class="card">
-    <h3>Developability <span class="muted">(variable domain, sequence-based)</span></h3>
+    <h3>Developability ${chainTag(r)} <span class="muted">(variable domain, sequence-based)</span></h3>
     <div class="props">
       ${stat("pI", p.isoelectric_point.toFixed(2), "Isoelectric point: the pH at which the domain has no net charge")}${stat("Charge pH 7.4", `${p.charge_ph7_4 > 0 ? "+" : ""}${p.charge_ph7_4.toFixed(1)}`, "Net charge at physiological pH 7.4, estimated from the pKa values of charged side chains and the termini")}
       ${stat("GRAVY", p.gravy.toFixed(3), "Grand average of hydropathy: the mean Kyte–Doolittle hydropathy per residue. Above 0 is hydrophobic, below 0 hydrophilic.")}${stat("MW", `${(p.molecular_weight / 1000).toFixed(2)} kDa`, "Molecular weight of the variable domain")}
@@ -611,7 +715,7 @@ function sequencesCard({ r, sequences }) {
       ${s.aa ? `<div class="mono">${s.filled ? faded(s) : esc(s.aa)}</div>` : ""}</div>
   </details>`;
   return `<section class="card">
-    <div class="section-head"><h2>Sequences &amp; downloads</h2>
+    <div class="section-head"><h2>Sequences &amp; downloads ${chainTag(r)}</h2>
       <div class="actions"><span class="muted">This sequence:</span>${r.completed ? `<button type="button" data-dl="completed" ${titleAttr("Completed FASTA")}>Completed FASTA</button>` : ""}
       <button type="button" data-dl="airr"${titleAttr("AIRR TSV")}>AIRR TSV</button><button type="button" data-dl="json"${titleAttr("JSON")}>JSON</button></div></div>
     <p class="muted hint">Click a row to see the full nucleotide and protein sequence.</p>

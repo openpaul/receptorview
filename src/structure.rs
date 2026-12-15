@@ -57,7 +57,7 @@ pub struct Plan {
     pub key: String,
 }
 
-/// Partner choice: let the page pick (cell or clone first), none, or a result index.
+/// Partner choice: the chain's receptor partner (resolved by the session; none here), none, or a result index.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Partner {
     Auto,
@@ -138,18 +138,6 @@ fn candidates(rs: &[Annotation], i: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Same cell, else same clone, else the only other chain of a two-sequence input.
-fn default_partner(rs: &[Annotation], i: usize, cands: &[usize]) -> Option<usize> {
-    for key in ["cell_id", "clone_id"] {
-        if let Some(v) = rs[i].meta.get(key) {
-            if let Some(&j) = cands.iter().find(|&&j| rs[j].meta.get(key) == Some(v)) {
-                return Some(j);
-            }
-        }
-    }
-    (cands.len() == 1 && rs.len() == 2).then(|| cands[0])
-}
-
 pub fn model_label(model: &str) -> &'static str {
     match model {
         "antibody" => "ABodyBuilder2",
@@ -168,8 +156,7 @@ pub fn plan(rs: &[Annotation], i: usize, partner: Partner) -> Option<Plan> {
     domain(r)?;
     let cands = candidates(rs, i);
     let partner = match partner {
-        Partner::Auto => default_partner(rs, i, &cands),
-        Partner::None => None,
+        Partner::Auto | Partner::None => None,
         Partner::Index(j) => cands.contains(&j).then_some(j),
     };
     let mut idx = vec![i];

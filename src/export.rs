@@ -33,10 +33,11 @@ fn tf(b: Option<bool>) -> String {
 }
 
 /// AIRR rearrangement TSV (plus cell_id, clone_id, completed and germline-reverted sequences).
-pub fn airr_tsv(rs: &[Annotation]) -> String {
+/// `cell_ids`: one per record, the receptor's cell id (paired chains share one).
+pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>]) -> String {
     let mut out = AIRR_COLUMNS.join("\t");
     out.push('\n');
-    for r in rs {
+    for (k, r) in rs.iter().enumerate() {
         let mut o: HashMap<&str, String> = HashMap::new();
         let mut set = |k: &'static str, v: Option<String>| {
             if let Some(v) = v {
@@ -45,7 +46,7 @@ pub fn airr_tsv(rs: &[Annotation]) -> String {
         };
         let nt = r.input_type == "nt";
         set("sequence_id", Some(first_word(&r.id).into()));
-        set("cell_id", r.meta.get("cell_id").cloned());
+        set("cell_id", cell_ids.get(k).cloned().flatten().or_else(|| r.meta.get("cell_id").cloned()));
         set("clone_id", r.meta.get("clone_id").cloned());
         set("sequence", Some(if nt && r.rev_comp { String::from_utf8(revcomp(r.sequence.as_bytes())).unwrap() } else { r.sequence.clone() }));
         set("rev_comp", Some(tf(Some(r.rev_comp))));

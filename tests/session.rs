@@ -53,13 +53,14 @@ fn examples_give_rows_and_details() {
     assert!(d["hydro"]["values"].as_array().unwrap().len() > 100);
     assert_eq!(d["sequences"][0]["label"], "Completed V(D)J");
     assert!(d["aa_changes"].as_array().unwrap().len() > 3);
-    // heavy + kappa: the light chain is offered as the 3D partner, but not picked automatically (3 inputs)
+    // heavy + kappa are neighbours in the input, so they are paired (as a suggestion) and
+    // modelled together by default; without the partner the heavy chain is a nanobody
     let st = &d["structure"];
-    assert_eq!(st["model"], "nanobody");
+    assert_eq!(st["model"], "antibody");
     assert_eq!(st["candidates"][0]["i"], 1);
-    let paired: Value = serde_json::from_str(&s.detail(0, 120, Partner::Index(1)).unwrap()).unwrap();
-    assert_eq!(paired["structure"]["model"], "antibody");
-    assert_eq!(paired["structure"]["chains"][1]["id"], "L");
+    assert_eq!(st["chains"][1]["id"], "L");
+    let alone: Value = serde_json::from_str(&s.detail(0, 120, Partner::None).unwrap()).unwrap();
+    assert_eq!(alone["structure"]["model"], "nanobody");
     // a TCR needs both chains
     let trb: Value = serde_json::from_str(&s.detail(2, 120, Partner::Auto).unwrap()).unwrap();
     assert!(trb["structure"]["model"].is_null());
@@ -81,6 +82,11 @@ fn exports() {
     assert_eq!(col("v_call"), "IGHV3-23*01,IGHV3-23D*01");
     assert_eq!(col("productive"), "T");
     assert_eq!(col("cdr3_aa"), "AKEVDITMIVVPNYFDY");
+    // the suggested pair shares a cell_id; the TRB chain has none
+    assert_eq!(col("cell_id"), "heavy_kappa");
+    let cell = head.iter().position(|h| *h == "cell_id").unwrap();
+    assert_eq!(lines[2].split('\t').nth(cell), Some("heavy_kappa"));
+    assert_eq!(lines[3].split('\t').nth(cell), Some(""));
     // the kappa example is the reverse strand: AIRR keeps the input orientation
     let kappa: Vec<&str> = lines[2].split('\t').collect();
     assert_eq!(kappa[head.iter().position(|h| *h == "rev_comp").unwrap()], "T");
@@ -109,15 +115,24 @@ fn pairs_by_cell_and_partner_from_cell() {
         "sequence_id\tsequence\tcell_id\n{}\t{}\tc1\n{}\t{}\tc1\n{}\t{}\tc2\n",
         "h", recs[0].sequence, "k", recs[1].sequence, "b", recs[2].sequence
     );
-    let s = annotated(&table);
-    let groups = serde_json::to_value(receptorview::view::pairs(&s.results)).unwrap();
-    assert_eq!(groups[0]["key"], "cell c1");
-    assert_eq!(groups[0]["heavy"], serde_json::json!([0]));
-    assert_eq!(groups[0]["light"], serde_json::json!([1]));
+    let mut s = annotated(&table);
+    let groups = serde_json::to_value(s.receptors()).unwrap();
+    assert_eq!(groups[0]["name"], "c1");
+    assert_eq!(groups[0]["how"], "cell");
+    assert_eq!(groups[0]["heavy"], 0);
+    assert_eq!(groups[0]["light"], 1);
     assert_eq!(groups[1]["flags"][0], "no light/α/γ chain");
-    let p = structure::plan(&s.results, 0, Partner::Auto).unwrap();
-    assert_eq!(p.partner, Some(1));
-    assert_eq!(p.model, Some("antibody"));
+    assert_eq!(s.partner_of(0), Some(1));
+    let d: Value = serde_json::from_str(&s.detail(0, 120, Partner::Auto).unwrap()).unwrap();
+    assert_eq!(d["structure"]["partner"], 1);
+    assert_eq!(d["structure"]["model"], "antibody");
+    // splitting by hand wins over the cell, and can be undone
+    s.set_partner(0, -1).unwrap();
+    assert_eq!(s.partner_of(0), None);
+    s.set_partner(0, -2).unwrap();
+    assert_eq!(s.partner_of(0), Some(1));
+    // a heavy chain can't be paired with a TCR chain
+    assert!(s.set_partner(0, 2).is_none());
 }
 
 #[test]

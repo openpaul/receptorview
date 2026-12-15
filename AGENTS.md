@@ -68,7 +68,14 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   mismatched end bases are kept.
 - **Germline-reverted sequence:** the whole V(D)J (germline V before and J after the read).
 - **Developability:** pI, charge, GRAVY, MW, ε280, a hydropathy plot, and liability motifs.
-- **Views:** table and, with `cell_id` / `clone_id`, pairs. (The all-cards view was dropped.)
+- **Receptors (pairing):** `src/pairing.rs` groups chains into receptors: manual choice,
+  then `cell_id`, then a `clone_id` with one chain of each type, then names without their
+  chain marker (`mAb7_HC`/`mAb7_LC`, `x-VH`/`x-VL`, `x heavy`/`x kappa`; first word of the
+  id), then neighbours in the input (a suggestion, shown as “check”). Cells with more
+  chains keep the productive ones as the pair and list the rest. The list shows receptors
+  (or chains); the detail shows both chains side by side, with a partner picker, “keep
+  alone”, “back to automatic” and “Confirm pair”. Pairs share a `cell_id` in the AIRR
+  export (the receptor's name when the input had none).
 - **App shell:** full-window layout: top bar (germline set, numbering, Export all, About),
   a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
   ↑/↓ or j/k to move) and a detail pane that scrolls on its own. The input card is the
@@ -135,6 +142,9 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   Isotype labels: `isotype()` in `src/annotate/complete.rs`.
 - **Adapters:** `src/adapters.rs` checks the flanks outside V…J/C on both strands (≥ 12
   matching nt, ≥ 85% identity) plus poly-A/T runs of ≥ 10.
+- **Pairing state:** `Session.manual` holds the user's pairs and splits by chain index and
+  is cleared with a new input; receptors are recomputed on every call (cheap). The 3D
+  partner `Auto` (-1) is the receptor partner, resolved in `session.rs`.
 - **References:** `refs()` returns the loaded set (`RwLock<Option<&'static Refs>>`, leaked
   on swap) or the built-in one. `classify()` reads locus/segment from allele names.
   Reference tests run in their own test binary (`tests/reference.rs`) because the set is
@@ -153,10 +163,8 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 
 Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
 1. ~~Full-window shell and a sortable, filterable list.~~
-2. **Pairs as the main unit:** pairing on import by `cell_id`, then `clone_id`, then names
-   (`_HC`/`_LC`, `_H`/`_L`, `VH`/`VL`), then heavy-then-light order; each pair records why.
-   Manual re-pairing (pick, split, drag an unpaired chain). Heavy and light side by side
-   in every detail tab. Export pairs as a shared `cell_id`.
+2. ~~Pairs as the main unit.~~ Not done: dragging an unpaired chain onto a receptor (the
+   partner picker covers it).
 3. **Session persistence:** IndexedDB, plus save/open a project file.
 4. **Curation:** status (new / flagged / edited / reviewed / excluded) and notes per
    receptor; corrections to calls, locus and productivity; base fixes in the alignment

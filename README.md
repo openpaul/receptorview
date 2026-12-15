@@ -29,8 +29,13 @@ sequences never leave the page.
   chains; changed ones are listed with the mutations.
 - **Workspace:** a full-window layout with a list of sequences on the left (filter, sort by
   any column, move with ↑/↓, expand to all columns) and the selected sequence's details on
-  the right. When the input has cell or clone ids, the list can also show pairs, grouping
-  chains by `cell_id` (or `clone_id`) from AIRR or other tables.
+  the right.
+- **Receptors:** chains are paired into receptors (heavy + light, β + α, δ + γ) by
+  `cell_id`, by `clone_id`, by matching names (`mAb7_HC` / `mAb7_LC`, `x-VH` / `x-VL`) or,
+  as a suggestion to check, by being next to each other in the input. Each receptor says
+  why its chains are together; pairs can be confirmed, split or changed by hand. Both
+  chains are shown side by side, the 3D model uses the pair, and paired chains share a
+  `cell_id` in the AIRR export.
 - **Inputs:** FASTA or bare sequences; CSV/TSV/Excel tables (the sequence and ID
   columns are found by name or content); AIRR TSV/Parquet with `cell_id`/`clone_id`;
   Sanger `.ab1` traces (the instrument's base calls, no QC).

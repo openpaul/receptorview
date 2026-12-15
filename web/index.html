@@ -46,25 +46,27 @@
   <div class="workspace empty" id="workspace">
     <aside class="list-pane" id="batch" aria-label="Sequences">
       <div class="list-head">
-        <input type="search" id="filter" placeholder="Filter: ID, gene, CDR3, isotype…" aria-label="Filter sequences" title="Show only rows that contain all of these words (ID, genes, CDR3, locus, isotype, cell or clone id)">
+        <input type="search" id="filter" placeholder="Filter: name, gene, CDR3, isotype…" aria-label="Filter sequences" title="Show only rows that contain all of these words (ID, genes, CDR3, locus, isotype, cell or clone id)">
         <select id="status-filter" aria-label="Show" title="Show only sequences with this result">
           <option value="">All</option>
           <option value="productive">Productive</option>
           <option value="non-productive">Non-productive</option>
           <option value="failed">Not annotated</option>
+          <option value="paired">Paired</option>
+          <option value="unpaired">Without a partner</option>
+          <option value="check">Pairs to check</option>
         </select>
       </div>
       <div class="list-tools">
         <span id="batch-count" class="muted"></span>
         <span class="spacer"></span>
         <div class="view-toggle" role="group" aria-label="View">
-          <button type="button" data-view="table" class="active" title="One row per sequence">Table</button>
-          <button type="button" data-view="pairs" title="Group chains from the same cell_id (or clone_id), heavy next to light">Pairs</button>
+          <button type="button" data-view="receptors" class="active" title="One row per receptor: heavy with light, β with α">Receptors</button>
+          <button type="button" data-view="chains" title="One row per sequence">Chains</button>
         </div>
         <button type="button" id="widen" class="mini" title="Show all columns across the whole window (Esc goes back)">Expand</button>
       </div>
       <div class="table-wrap"><table id="batch-table"></table></div>
-      <div id="pairs" class="hidden"></div>
       <div class="list-foot"><span id="list-status" class="status"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k)">↑ ↓ to move</span></div>
     </aside>
     <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div>
