@@ -196,6 +196,10 @@ async function fetchVersion(res) {
   return call("load_version", res.id, res.version, JSON.stringify(texts));
 }
 const refKey = (info) => (info.latest ? info.id : `${info.id}@${info.version}`);
+call("version").then((v) => {
+  $("#app-version").textContent = `v${v}`;
+  $("#about-version").textContent = v;
+});
 call("reference_summary").then(async (ref) => {
   showReference(ref);
   const last = await idb("get", "current").catch(() => null);

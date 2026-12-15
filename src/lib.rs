@@ -217,6 +217,12 @@ pub fn open_project(text: &str) -> Result<String, JsError> {
 
 // ---------- reference ----------
 
+/// The app's version (Cargo.toml), shown in the bar and About.
+#[wasm_bindgen]
+pub fn version() -> String {
+    serde_json::to_string(env!("CARGO_PKG_VERSION")).unwrap_or_default()
+}
+
 /// Reference summary: `{info: {id, name, species, sources, builtin, skipped}, counts: {locus: {V: n, …}}, builtins}`.
 #[wasm_bindgen]
 pub fn reference_summary() -> String {
