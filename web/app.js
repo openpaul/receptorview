@@ -36,6 +36,8 @@ let input = null;     // {text, info}: what the worker holds as input
 let runToken = 0;
 let detailToken = 0;
 let colourBy = localStorage.getItem("receptorview-colour-by") ?? "mut";
+const NOTICE_KEY = "receptorview-notice-seen";
+const NOTICE_VERSION = "1"; // bump when the notice itself changes, to show it again
 const plmScores = new Map(); // chain index → per-residue log-likelihoods
 const partners = new Map(); // sequence → chosen 3D partner (-2 none)
 
@@ -1225,3 +1227,56 @@ $("#proj-save").addEventListener("click", async () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
+
+
+// ---------- what this is built on: software, models, data and the risks ----------
+
+const mbytes = (b) => (b ? `${(b / 1e6).toFixed(0)} MB` : "not built on this server");
+
+/** Fills the dialog from web/credits.json (written by scripts/export_credits.py, so the
+ *  versions are the ones actually shipped). */
+async function fillCredits() {
+  const el = $("#credits-body");
+  if (el.dataset.filled) return true;
+  let c;
+  try {
+    c = await (await fetch("credits.json")).json();
+  } catch {
+    el.innerHTML = `<p class="empty">The list of software and licences (credits.json) is not on this server.</p>`;
+    return false;
+  }
+  const rows = (list) => list.map((x) => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.version)}</td><td>${esc(x.licence ?? "?")}</td></tr>`).join("");
+  el.innerHTML = `
+    <p><b>receptorview ${esc(c.app.version)}</b> · ${esc(c.app.licence)} · <span class="alpha">alpha</span></p>
+    <p>${esc(c.notes.privacy)}</p>
+    <div class="warn-box"><b>Commercial use</b><p>${esc(c.notes.commercial)}</p>
+      <p>${esc(c.notes.warranty)}</p></div>
+    <h3>Models, and how they are served</h3>
+    <p class="muted small">${esc(c.notes.models)}</p>
+    <ul class="credits-models">${c.models.map((m) => `<li><b>${esc(m.name)}</b> — ${esc(m.what)}<br>
+      <span class="muted">Code: ${esc(m.code)} · Weights: ${esc(m.weights)}</span><br>
+      Served: ${esc(m.served)} · ${mbytes(m.bytes)} per model</li>`).join("")}</ul>
+    <h3>Germline data</h3>
+    <ul class="credits-models">${c.data.map((d) => `<li><b>${esc(d.name)}</b> — ${esc(d.what)}<br>
+      <span class="muted">${esc(d.licence)} · commercial use: ${esc(d.commercial)}</span> · <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.url)}</a></li>`).join("")}</ul>
+    <h3>Software</h3>
+    <div class="table-wrap"><table><thead><tr><th>Rust</th><th>Version</th><th>Licence</th></tr></thead>
+      <tbody>${rows(c.rust)}</tbody></table></div>
+    <p class="muted small">With their own dependencies, ${c.rust_total} crates in all, MIT or Apache-2.0.</p>
+    <div class="table-wrap"><table><thead><tr><th>In the browser</th><th>Version</th><th>Licence</th></tr></thead>
+      <tbody>${rows(c.js)}</tbody></table></div>`;
+  el.dataset.filled = "1";
+  return true;
+}
+
+async function openCredits() {
+  await fillCredits();
+  $("#credits-dialog").showModal();
+}
+
+$("#credits-ok").addEventListener("click", () => {
+  localStorage.setItem(NOTICE_KEY, NOTICE_VERSION);
+  $("#credits-dialog").close();
+});
+$("#show-credits")?.addEventListener("click", openCredits);
+if (localStorage.getItem(NOTICE_KEY) !== NOTICE_VERSION) openCredits();

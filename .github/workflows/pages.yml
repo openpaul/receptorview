@@ -27,6 +27,7 @@ jobs:
       - run: pixi run test
       - run: pixi run build
       - run: pixi run vendor
+      - run: pixi run credits
       - uses: actions/cache@v4
         with:
           path: build/immunebuilder

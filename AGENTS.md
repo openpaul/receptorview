@@ -187,6 +187,14 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   language models share with the structure models: same download, Cache Storage and
   session path). Export them with `pixi run models`, which now does structure and language
   models; CI downloads about 650 MB for this.
+- **Credits / first visit:** `scripts/export_credits.py` (pixi task `credits`, run by
+  `serve` and in CI after `vendor`) writes `web/credits.json` from `cargo metadata` and
+  tools/package.json, so versions and licences are the ones actually shipped; model and
+  germline terms are kept in that script. The page shows it as a dialog on a first visit
+  (localStorage `receptorview-notice-seen`, compared with `NOTICE_VERSION` in app.js: bump
+  it to show the notice again) and from About. It names the commercial-use risks (KI TCR,
+  CC BY attribution) and says the models are ONNX, int8 for the language models, cached in
+  the browser.
 - **Downloads are one file:** `Session::export(kind, only)` writes all chains, or a
   receptor's chains, into one file (AIRR: a row per chain, paired chains share a
   cell_id). The detail offers downloads per receptor, not per chain.

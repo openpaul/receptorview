@@ -145,6 +145,13 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
       </div>
     </dialog>
 
+  <dialog id="credits-dialog" class="card wide" aria-labelledby="credits-title">
+    <div class="section-head"><h2 id="credits-title">What receptorview is built on</h2>
+      <button type="button" class="link dialog-close" aria-label="Close">✕</button></div>
+    <div id="credits-body"></div>
+    <div class="row end"><button type="button" class="primary" id="credits-ok">I understand — continue</button></div>
+  </dialog>
+
   <dialog id="about-dialog" class="card" aria-labelledby="about-title">
     <div class="section-head"><h2 id="about-title">About receptorview</h2>
       <button type="button" class="link dialog-close" aria-label="Close">✕</button></div>
@@ -157,6 +164,7 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
     3D: <a href="https://github.com/oxpig/ImmuneBuilder">ImmuneBuilder</a> (Abanades et al. 2023; weights CC BY 4.0),
     <a href="https://onnxruntime.ai">ONNX Runtime Web</a>, <a href="https://3dmol.org">3Dmol.js</a>.
     Developability flags are sequence-based heuristics, not predictions.</p>
+    <p><button type="button" class="link" id="show-credits">Software, models and licences…</button></p>
   </dialog>
 
   <script type="module" src="app.js"></script>

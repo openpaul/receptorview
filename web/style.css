@@ -535,3 +535,12 @@ button.loc:hover { background: color-mix(in srgb, var(--loc) 22%, transparent); 
   .cb-chg-3 { background: #27496e; }
   .cb-chg-4 { background: #1b64be; }
 }
+
+/* First visit: software, models, licences and the commercial-use warning */
+dialog.wide { max-width: min(760px, 92vw); }
+#credits-body h3 { margin: 1rem 0 0.3rem; font-size: 15px; }
+#credits-body table { font-size: 13px; }
+.credits-models { margin: 0.2rem 0 0; padding-left: 1.1rem; font-size: 13px; display: grid; gap: 0.45rem; }
+.warn-box { border: 1px solid var(--warn); border-radius: 8px; padding: 0.5rem 0.7rem; margin: 0.6rem 0; font-size: 13px; }
+.warn-box p { margin: 0.3rem 0 0; }
+.row.end { display: flex; justify-content: flex-end; margin-top: 0.9rem; }

@@ -1,0 +1,104 @@
+{
+ "app": {
+  "name": "receptorview",
+  "version": "0.1.1",
+  "licence": "MIT"
+ },
+ "rust": [
+  {
+   "name": "calamine",
+   "version": "0.40.0",
+   "licence": "MIT"
+  },
+  {
+   "name": "immunum",
+   "version": "2.1.0",
+   "licence": "MIT"
+  },
+  {
+   "name": "serde",
+   "version": "1.0.230",
+   "licence": "MIT OR Apache-2.0"
+  },
+  {
+   "name": "serde_json",
+   "version": "1.0.157",
+   "licence": "MIT OR Apache-2.0"
+  },
+  {
+   "name": "wasm-bindgen",
+   "version": "0.2.130",
+   "licence": "MIT OR Apache-2.0"
+  }
+ ],
+ "rust_total": 69,
+ "js": [
+  {
+   "name": "3dmol",
+   "version": "3.0.0",
+   "licence": "BSD-3-Clause"
+  },
+  {
+   "name": "hyparquet",
+   "version": "1.35.1",
+   "licence": "MIT"
+  },
+  {
+   "name": "hyparquet-compressors",
+   "version": "1.1.5",
+   "licence": "MIT"
+  },
+  {
+   "name": "onnxruntime-web",
+   "version": "1.31.1",
+   "licence": "MIT"
+  }
+ ],
+ "models": [
+  {
+   "name": "ImmuneBuilder",
+   "what": "3D structure of an Fv, nanobody or TCR",
+   "code": "BSD-3-Clause (Abanades et al. 2023)",
+   "weights": "CC BY 4.0 \u2014 Zenodo 7258553 / 10892159",
+   "served": "exported to ONNX, float32, unchanged weights",
+   "bytes": 20123114
+  },
+  {
+   "name": "AbLang2 / TCRLang",
+   "what": "per-residue likelihood of antibody (AbLang2) and TCR (TCRLang) sequences",
+   "code": "BSD-3-Clause (Olsen, Moal & Deane)",
+   "weights": "Zenodo 10185169 / 11208211",
+   "served": "exported to ONNX, then quantized to int8 (about 160 MB to 57 MB each); per-residue scores correlate 0.99 with the float32 model, mean difference 0.04 log units",
+   "bytes": 56952825
+  }
+ ],
+ "data": [
+  {
+   "name": "OGRDB / AIRR-C germline sets",
+   "what": "human and mouse IG V, D, J and human IGHC genes",
+   "licence": "CC BY 4.0",
+   "url": "https://ogrdb.airr-community.org",
+   "commercial": "free to use with attribution"
+  },
+  {
+   "name": "Karolinska Institutet human TCR database",
+   "what": "human TRA, TRB, TRG and TRD genes (Corcoran et al., Immunity 2023)",
+   "licence": "academic use; the authors ask non-academic users to contact them",
+   "url": "https://gkhlab.gitlab.io/tcr/",
+   "commercial": "ask the authors first"
+  },
+  {
+   "name": "Ensembl",
+   "what": "constant genes (GRCh38, GRCm39)",
+   "licence": "no restrictions (EMBL-EBI terms of use)",
+   "url": "https://www.ensembl.org",
+   "commercial": "free to use"
+  }
+ ],
+ "notes": {
+  "privacy": "Sequences, projects and exports stay in this browser: nothing is uploaded. Models and germline sets are downloaded from this site.",
+  "models": "Models are downloaded only when you first use them and kept in this browser's Cache Storage; you can delete them from the 3D card. They run locally through ONNX Runtime Web (WebAssembly), on one thread unless the site is cross-origin isolated.",
+  "commercial": "receptorview's own code is MIT, and most of what it ships is MIT, Apache-2.0 or BSD-3. Two things need your own check before commercial use: the Karolinska TCR database asks non-academic users to contact its authors, and CC BY 4.0 data (OGRDB sets, ImmuneBuilder weights) must be attributed. Model weights keep the terms of their publications.",
+  "warranty": "Alpha software, no warranty, not a medical device and not for diagnostic use. Results can be wrong; check calls that matter against another tool."
+ }
+}
