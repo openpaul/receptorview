@@ -272,6 +272,18 @@ fn curation_changes_are_logged_and_exported() {
     assert_eq!(cut.len(), 6);
     assert!(cut.iter().all(|c| c["e"] == "5" && c["q"].is_u64()));
     assert_eq!(d["alignment"]["filled_5"], added);
+    // per-residue values for colouring: the protein shown, with a value per residue
+    let aln = &d["alignment"];
+    let n = aln["aa"].as_str().unwrap().len();
+    assert!(n > 100);
+    assert_eq!(aln["hydropathy"].as_array().unwrap().len(), n);
+    assert_eq!(aln["charge"].as_array().unwrap().len(), n);
+    let indexed: Vec<&serde_json::Value> = cells.iter().copied().filter(|c| c["r"].is_u64()).collect();
+    assert_eq!(indexed.len(), n, "every residue of the protein is a cell the page can colour");
+    for c in indexed {
+        let k = c["r"].as_u64().unwrap() as usize;
+        assert_eq!(c["t"].as_str().unwrap(), &aln["aa"].as_str().unwrap()[k..k + 1]);
+    }
 
     // receptor status from its chains
     let r = s.receptors().into_iter().find(|r| r.heavy == Some(0)).unwrap();

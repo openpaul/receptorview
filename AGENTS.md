@@ -173,6 +173,20 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **Version:** `version()` in lib.rs returns Cargo.toml's version; the bar and About show
   it. Releases are tagged `vX.Y.Z`.
 - **Screenshots:** `scripts/screenshots.py` (Playwright) against a local server.
+- **Colour by (alignment):** a per-residue value painted on the amino acids, next to the
+  default mutation colouring: likelihood, hydropathy or charge. `view.rs` gives every
+  residue cell an index `r` into `AlignmentView.aa` and ships `hydropathy` / `charge`
+  alongside; `app.js` (`paintPart`, `COLOUR_BY`, `bucketOf`) puts them in five buckets and
+  keeps the choice in localStorage. Likelihood comes from the language models below and is
+  cached per chain in `plmScores`.
+- **Language models:** AbLang2 (antibodies) and TCRLang (TCRs), both from the AbLang2
+  package (Olsen, Moal & Deane, BSD-3; weights on Zenodo). `scripts/export_plm.py` exports
+  each as one ONNX file, tokens → log-probabilities, quantized to int8 (160 MB → 57 MB;
+  per-residue scores correlate 0.99 with fp32). Both are paired models, so a receptor's two
+  chains are scored together in one run (`score()` in `structure-worker.js`, which the
+  language models share with the structure models: same download, Cache Storage and
+  session path). Export them with `pixi run models`, which now does structure and language
+  models; CI downloads about 650 MB for this.
 - **Downloads are one file:** `Session::export(kind, only)` writes all chains, or a
   receptor's chains, into one file (AIRR: a row per chain, paired chains share a
   cell_id). The detail offers downloads per receptor, not per chain.
@@ -236,10 +250,11 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
    CDRs and numbering need our alignment) and mark each one where the input's differs.
 4. ~~Curation.~~ Not done: free-text call corrections (names outside the germline set,
    e.g. a novel allele) and fixing residues of protein input (no alignment to click).
-4b. **Per-residue language-model scores** (raised 2026-12-15): a small protein language
-   model run locally in the browser (as ImmuneBuilder is), giving a log-likelihood per
-   residue; colour the sequence by it and flag mutations the model finds unlikely. Pick
-   an antibody model (AbLang2-like) and a TCR option; check size and licence first.
+4b. ~~Per-residue language-model scores.~~ Done: AbLang2 / TCRLang as a "Colour by"
+   option in the alignment. Not done: a list of the least likely residues, and scores in
+   the exports. ANARCII was considered and dropped (it predicts numbering tokens, so it
+   has no amino-acid distribution to read a likelihood from); AntiBERTa2 too (810 MB and
+   its licence is not open).
 5. ~~Germline V/J calls from protein.~~
 6. **Junction analysis:** N1/D/N2, P nucleotides, 3′V/5′D/3′D/5′J trimming.
 7. **AIRR alignment columns + CIGARs, and a Summary tab** (gene usage, CDR3 length, SHM).

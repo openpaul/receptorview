@@ -37,6 +37,16 @@ function call(msg, onProgress) {
   });
 }
 
+/** Ask the model worker for per-residue log-likelihoods; see score() in the worker. */
+export function scoreResidues(model, first, second, onProgress) {
+  return call({ type: "score", model, first, second }, onProgress);
+}
+
+export async function modelsInstalled() {
+  if (modelsAvailable === null) modelsAvailable = (await fetch("models/models.json", { method: "HEAD" })).ok;
+  return modelsAvailable;
+}
+
 // ---------- card ----------
 const predictions = new Map(); // plan.key → prediction
 let modelsAvailable = null;

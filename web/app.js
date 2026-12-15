@@ -1,7 +1,7 @@
 // receptorview page: events and HTML. Parsing, annotation, view data and downloads come from
 // the WASM module in worker.js, which also keeps the input and results.
 import { EXAMPLES } from "./examples.js";
-import { structureCard, bindStructure } from "./structure.js";
+import { structureCard, bindStructure, scoreResidues, modelsInstalled } from "./structure.js";
 import { ab, gloss, titleAttr } from "./glossary.js";
 import "./tooltip.js";
 
@@ -35,6 +35,8 @@ let view = "receptors"; // receptors | chains
 let input = null;     // {text, info}: what the worker holds as input
 let runToken = 0;
 let detailToken = 0;
+let colourBy = localStorage.getItem("receptorview-colour-by") ?? "mut";
+const plmScores = new Map(); // chain index → per-residue log-likelihoods
 const partners = new Map(); // sequence → chosen 3D partner (-2 none)
 
 const seqEl = $("#seq");
@@ -695,6 +697,7 @@ function curationCard({ r }) {
 
 function bindCuration(el, d, i) {
   bindSequenceEditor(el, d, i);
+  bindColourBy(el, d, i);
   const card = el.querySelector(".curation");
   if (!card) return;
   card.querySelector('[data-cur="status"]').addEventListener("change", (e) => setStatus_([i], e.target.value, false));
@@ -763,6 +766,92 @@ function openFixer(cell, i, pos, base, trims = [], setEnds = null) {
   box.addEventListener("keydown", (e) => e.key === "Escape" && close());
   setTimeout(() => addEventListener("pointerdown", function away(e) { if (!box.contains(e.target)) { close(); removeEventListener("pointerdown", away); } }), 0);
 }
+
+/** The language model for a locus: antibodies and TCRs have one each. */
+const plmFor = (locus) => (locus?.startsWith("TR") ? "tcrlang" : "ablang2");
+
+/** "Colour by" on the alignment: repaint the residues, fetching model scores when needed. */
+const scales = new Map(); // chain index → {hyd, chg} per residue
+
+/** Paint one chain's alignments in the current scheme (all of them, when it is on screen). */
+function paintPart(part) {
+  const i = +part.dataset.chain;
+  const vals = colourBy === "plm" ? plmScores.get(i) : scales.get(i)?.[colourBy];
+  part.querySelectorAll(".aln").forEach((aln) => {
+    aln.querySelectorAll("[data-r]").forEach((c) => {
+      c.classList.remove("cb", ...[...c.classList].filter((x) => x.startsWith("cb-")));
+      const v = vals?.[+c.dataset.r];
+      if (colourBy !== "mut" && v != null && !Number.isNaN(v)) c.classList.add("cb", `cb-${colourBy}-${bucketOf[colourBy](v)}`);
+    });
+  });
+  const note = part.querySelector(".cb-note");
+  if (note) {
+    note.innerHTML = colourBy === "mut" || !vals ? "" : `<div class="aln-legend">${COLOUR_BY[colourBy].legend}<span>${esc(COLOUR_BY[colourBy].title)}</span></div>`;
+  }
+}
+
+const repaintAll = () => document.querySelectorAll(".chain-part[data-chain]").forEach(paintPart);
+
+function bindColourBy(el, d, i) {
+  const a = d.alignment ?? d.numbered;
+  if (a) scales.set(i, { hyd: a.hydropathy, chg: a.charge });
+  const note = () => el.querySelector(".cb-note");
+  const fetchScores = async (sel) => {
+    if (plmScores.has(i)) return true;
+    const aa = (el.querySelector(".aln")?.dataset.aa ?? "").replace(/[^A-Z]/g, "");
+    if (!aa) return false;
+    if (!(await modelsInstalled())) {
+      note().textContent = "The language models are not installed on this server (run `pixi run -e models models`).";
+      return false;
+    }
+    const model = plmFor(d.r.locus);
+    const name = model === "ablang2" ? "AbLang2" : "TCRLang";
+    const partner = partnerChain(i);
+    const heavyFirst = !isLight(d.r.locus);
+    sel.disabled = true;
+    note().textContent = `Scoring with ${name}…`;
+    try {
+      const res = await scoreResidues(model, heavyFirst ? aa : partner?.aa ?? "", heavyFirst ? partner?.aa ?? "" : aa, (p) => {
+        note().textContent =
+          p.stage === "download" ? `Downloading the ${name} model: ${(p.loaded / 1e6).toFixed(0)} of ${(p.total / 1e6).toFixed(0)} MB (kept in this browser)`
+          : p.stage === "load" ? `Starting ${name}…`
+          : "Scoring…";
+      });
+      plmScores.set(i, heavyFirst ? res.first : res.second);
+      if (partner) plmScores.set(partner.i, heavyFirst ? res.second : res.first);
+      return true;
+    } catch (e) {
+      note().textContent = `Could not score this chain: ${e.message}`;
+      return false;
+    } finally {
+      sel.disabled = false;
+    }
+  };
+  el.querySelectorAll("select.colour-by").forEach((sel) => {
+    sel.value = colourBy;
+    sel.addEventListener("change", async () => {
+      colourBy = sel.value;
+      localStorage.setItem("receptorview-colour-by", colourBy);
+      document.querySelectorAll("select.colour-by").forEach((o) => (o.value = colourBy));
+      if (colourBy === "plm" && !(await fetchScores(sel))) colourBy = "mut";
+      repaintAll();
+    });
+  });
+  if (colourBy !== "mut") paintPart(el);
+}
+
+/** The receptor's other chain, as it is drawn next to this one: the paired language models
+ *  score each chain in the context of its partner. */
+function partnerChain(i) {
+  for (const p of document.querySelectorAll(".chain-part[data-chain]")) {
+    const j = +p.dataset.chain;
+    const aa = (p.querySelector(".aln")?.dataset.aa ?? "").replace(/[^A-Z]/g, "");
+    if (j !== i && aa) return { i: j, aa };
+  }
+  return null;
+}
+
+const isLight = (locus) => ["IGK", "IGL", "TRA", "TRG"].includes(locus);
 
 /** Events inside one chain's part of the detail. */
 function bindChain(el, d, i) {
@@ -864,12 +953,42 @@ function stripHTML(parts) {
 /** Blocks of labelled rows of cells, as computed in Rust. */
 const blocksHTML = (blocks) => blocks.map((block) => `<div class="aln-block">${block.map((row) =>
   `<div class="lab"${titleAttr(row.label)}>${esc(row.label)}</div><div class="row ${row.class}">${row.cells.map((c) =>
-    `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}${c.q != null ? " · click to fix" : ""}"` : ""}${c.q != null ? ` data-q="${c.q}"` : ""}${c.e ? ` data-end="${c.e}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
+    `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}${c.q != null ? " · click to fix" : ""}"` : ""}${c.q != null ? ` data-q="${c.q}"` : ""}${c.e ? ` data-end="${c.e}"` : ""}${c.r != null ? ` data-r="${c.r}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
+
+/** Ways to colour the amino acids of the alignment. "mut" is the colouring built into the
+ *  view (mutations, stops, Vernier); the others paint each residue from a per-residue value:
+ *  the language model's log-likelihood, hydropathy or charge. */
+const COLOUR_BY = {
+  mut: { label: "Mutations" },
+  plm: {
+    label: "Likelihood",
+    title: "How likely each amino acid is where it sits, from an antibody (AbLang2) or TCR (TCRLang) language model running in this browser",
+    legend: `<span class="muted">unlikely</span>${[0, 1, 2, 3, 4].map((k) => `<i class="sw cb-plm-${k}"></i>`).join("")}<span class="muted">as expected</span>`,
+  },
+  hyd: {
+    label: "Hydrophobicity",
+    title: "Kyte-Doolittle hydropathy of each amino acid",
+    legend: `<span class="muted">polar</span>${[0, 1, 2, 3, 4].map((k) => `<i class="sw cb-hyd-${k}"></i>`).join("")}<span class="muted">hydrophobic</span>`,
+  },
+  chg: {
+    label: "Charge",
+    title: "Charge of each amino acid side chain at pH 7",
+    legend: `<span class="muted">negative</span>${[0, 1, 2, 3, 4].map((k) => `<i class="sw cb-chg-${k}"></i>`).join("")}<span class="muted">positive</span>`,
+  },
+};
+/** Thresholds per scheme: the value's bucket, 0–4. */
+const bucketOf = {
+  plm: (v) => (v < -6 ? 0 : v < -4 ? 1 : v < -2.5 ? 2 : v < -1 ? 3 : 4),
+  hyd: (v) => (v < -3 ? 0 : v < -1 ? 1 : v < 1 ? 2 : v < 3 ? 3 : 4),
+  chg: (v) => (v < -0.5 ? 0 : v < -0.05 ? 1 : v <= 0.05 ? 2 : v <= 0.5 ? 3 : 4),
+};
 
 function alignmentCard({ r, alignment: a }) {
   const filled = [a.filled_5 && `${a.filled_5} nt 5′`, a.filled_3 && `${a.filled_3} nt 3′`].filter(Boolean);
   return `<section class="card">
-    <div class="section-head"><h2>Alignment to germline ${chainTag(r)}</h2></div>
+    <div class="section-head"><h2>Alignment to germline ${chainTag(r)}</h2>
+      <label class="bar-field" title="How to colour the amino acids">Colour by <select class="colour-by">${Object.entries(COLOUR_BY).map(([k, v]) => `<option value="${k}"${k === colourBy ? " selected" : ""}>${v.label}</option>`).join("")}</select></label></div>
+    <div class="cb-note muted small"></div>
     <div class="aln-legend">
       <span><i style="background:var(--mut-r)"></i>${ab("replacement")}</span>
       <span><i style="background:var(--mut-s)"></i>${ab("silent")}</span>
@@ -882,7 +1001,7 @@ function alignmentCard({ r, alignment: a }) {
       ${filled.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${filled.join(", ").replace(/ nt /g, ` ${ab("nt")} `)})</span>` : ""}
     </div>
     ${endsBar(r)}
-    <div class="aln">${blocksHTML(a.blocks)}</div>
+    <div class="aln" data-aa="${esc(a.aa ?? "")}">${blocksHTML(a.blocks)}</div>
   </section>`;
 }
 
@@ -913,9 +1032,11 @@ function endsBar(r) {
 }
 
 function numberedCard({ r, numbered: a }) {
-  return `<section class="card"><div class="section-head"><h2>Numbered sequence ${chainTag(r)}</h2></div>
+  return `<section class="card"><div class="section-head"><h2>Numbered sequence ${chainTag(r)}</h2>
+      <label class="bar-field" title="How to colour the amino acids">Colour by <select class="colour-by">${Object.entries(COLOUR_BY).map(([k, v]) => `<option value="${k}"${k === colourBy ? " selected" : ""}>${v.label}</option>`).join("")}</select></label></div>
+    <div class="cb-note muted small"></div>
     ${a.vernier ? `<div class="aln-legend"><span><u class="vernier-key">X</u> ${ab("Vernier", "Vernier residue")} (Foote &amp; Winter)</span></div>` : ""}
-    <div class="aln">${blocksHTML(a.blocks)}</div></section>`;
+    <div class="aln" data-aa="${esc(a.aa ?? "")}">${blocksHTML(a.blocks)}</div></section>`;
 }
 
 function mutationsCard({ r, aa_changes, vernier_changed, mutations }) {

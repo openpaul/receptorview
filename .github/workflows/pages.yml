@@ -31,6 +31,8 @@ jobs:
         with:
           path: build/immunebuilder
           key: immunebuilder-${{ hashFiles('scripts/export_models.py') }}
+      # structure models (ImmuneBuilder) and language models (AbLang2, TCRLang); the
+      # language-model weights are fetched by the ablang2 package itself, ~330 MB, uncached
       - run: pixi run -e models models
       - uses: actions/upload-pages-artifact@v3
         with:

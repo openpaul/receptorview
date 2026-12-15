@@ -498,3 +498,40 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 button.loc { cursor: pointer; }
 button.loc:hover { background: color-mix(in srgb, var(--loc) 22%, transparent); }
 .refs .loc.off { color: var(--muted); background: none; border-style: dashed; border-color: var(--line); text-decoration: line-through; }
+
+/* Colour by: a value per residue, painted on the amino acids of the alignment.
+   Likelihood is one hue (unlikely = strong); hydropathy and charge diverge from a
+   neutral middle. Light and dark are stepped separately. */
+.row span.cb { border-radius: 3px; }
+.sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.cb-plm-0 { background: #ec4647; color: #fff; }
+.cb-plm-1 { background: #f49a5a; }
+.cb-plm-2 { background: #f7d08a; }
+.cb-plm-3 { background: #e9eef3; }
+.cb-plm-4 { background: transparent; }
+.cb-hyd-0 { background: #257de0; color: #fff; }
+.cb-hyd-1 { background: #9dc8f7; }
+.cb-hyd-2 { background: #eceff1; }
+.cb-hyd-3 { background: #f9c89b; }
+.cb-hyd-4 { background: #f47230; color: #fff; }
+.cb-chg-0 { background: #ec4647; color: #fff; }
+.cb-chg-1 { background: #f6b0b0; }
+.cb-chg-2 { background: #eceff1; }
+.cb-chg-3 { background: #9dc8f7; }
+.cb-chg-4 { background: #257de0; color: #fff; }
+@media (prefers-color-scheme: dark) {
+  .cb-plm-0 { background: #b3282a; }
+  .cb-plm-1 { background: #a85c17; }
+  .cb-plm-2 { background: #6f5a1f; }
+  .cb-plm-3 { background: #2b3238; }
+  .cb-hyd-0 { background: #1b64be; }
+  .cb-hyd-1 { background: #27496e; }
+  .cb-hyd-2 { background: #2b3238; }
+  .cb-hyd-3 { background: #7a441c; }
+  .cb-hyd-4 { background: #c25418; }
+  .cb-chg-0 { background: #b3282a; }
+  .cb-chg-1 { background: #6d2b2c; }
+  .cb-chg-2 { background: #2b3238; }
+  .cb-chg-3 { background: #27496e; }
+  .cb-chg-4 { background: #1b64be; }
+}

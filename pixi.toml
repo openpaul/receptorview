@@ -32,8 +32,13 @@ onnx = "*"
 onnxruntime = "*"
 onnxscript = "*"
 
+[feature.models.pypi-dependencies]
+ablang2 = ">=0.2.1"
+
 [feature.models.tasks]
-models = "python scripts/export_models.py --out web/models --cache build/immunebuilder"
+models = { depends-on = ["structure-models", "plm-models"] }
+structure-models = "python scripts/export_models.py --out web/models --cache build/immunebuilder"
+plm-models = "python scripts/export_plm.py --out web/models"
 
 [environments]
 models = { features = ["models"], solve-group = "models" }

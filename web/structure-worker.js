@@ -4,6 +4,7 @@ import * as ort from "./vendor/ort/ort.wasm.min.mjs";
 
 export const CACHE = "receptorview-models-v1";
 const base = new URL("./models/", import.meta.url);
+// also used for the language models (AbLang2 / TCRLang): same download, cache and session path
 
 ort.env.wasm.wasmPaths = new URL("./vendor/ort/", import.meta.url).href;
 // GitHub Pages cannot send COOP/COEP headers, so SharedArrayBuffer (threads) is usually missing.
@@ -22,8 +23,8 @@ async function getMeta() {
 }
 
 /** Model bytes from Cache Storage, else downloaded (with progress) and cached. */
-async function modelBytes(name, id) {
-  const m = (await getMeta()).models[name];
+async function modelBytes(name, id, entry) {
+  const m = entry ?? (await getMeta()).models[name];
   const url = new URL(m.file, base).href;
   const cache = await caches.open(CACHE);
   let resp = await cache.match(url);
@@ -48,10 +49,10 @@ async function modelBytes(name, id) {
   return bytes;
 }
 
-async function session(name, id) {
+async function session(name, id, entry) {
   if (!sessions.has(name)) {
     sessions.set(name, (async () => {
-      const bytes = await modelBytes(name, id);
+      const bytes = await modelBytes(name, id, entry);
       self.postMessage({ id, progress: { stage: "load" } });
       return ort.InferenceSession.create(bytes, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
     })().catch((e) => { sessions.delete(name); throw e; }));
@@ -92,6 +93,29 @@ async function predict({ id, model, chains }) {
   return { atoms, n, ms: performance.now() - t0, residue_atoms: m.residue_atoms, restypes: m.restypes, immunebuilder: m.immunebuilder };
 }
 
+/** Per-residue log-probabilities from AbLang2 (antibodies) or TCRLang (TCRs).
+ *  Both are paired models: give them both chains when you have them, so each is scored in
+ *  the context of its partner. Returns a score per residue of each chain. */
+async function score({ id, model, first, second }) {
+  const m = await getMeta();
+  const plm = m.plm;
+  if (!plm?.models?.[model]) throw new Error(`The ${model} model is not installed on this site.`);
+  const v = plm.vocab;
+  const tok = (seq) => [...seq].map((a) => v[a] ?? v.X);
+  const [a, b] = [tok(first ?? ""), tok(second ?? "")];
+  if (a.length + b.length > plm.max_length) throw new Error("The sequences are too long for the model.");
+  const tokens = [v["<"], ...a, v["|"], ...b, v[">"]];
+  const sess = await session(model, id, plm.models[model]);
+  self.postMessage({ id, progress: { stage: "score" } });
+  const t0 = performance.now();
+  const out = await sess.run({ tokens: new ort.Tensor("int64", BigInt64Array.from(tokens, BigInt), [1, tokens.length]) });
+  const data = out.log_probs.data;
+  const vocabSize = out.log_probs.dims[2];
+  // the log-probability the model gives the residue that is actually there
+  const scoresOf = (toks, from) => Array.from(toks, (t, k) => data[(from + k) * vocabSize + t]);
+  return { first: scoresOf(a, 1), second: scoresOf(b, a.length + 2), ms: performance.now() - t0, model };
+}
+
 async function cacheInfo() {
   if (!(await caches.has(CACHE))) return { models: [], bytes: 0 };
   const cache = await caches.open(CACHE);
@@ -105,6 +129,7 @@ self.onmessage = async ({ data }) => {
   try {
     let result;
     if (data.type === "predict") result = await predict(data);
+    else if (data.type === "score") result = await score(data);
     else if (data.type === "cache-info") result = await cacheInfo();
     else if (data.type === "cache-clear") {
       sessions.clear();

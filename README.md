@@ -54,6 +54,12 @@ sequences never leave the page. Version 0.1 (alpha).
 - **Calls in your file:** an AIRR table's own `v_call`, `d_call` and `j_call` are kept and
   compared with receptorview's; differences are marked ≠ and can be filtered, and the AIRR
   export has both. receptorview's own calls are used for everything else.
+- **Colour by:** the amino acids in the alignment can be coloured by **likelihood**,
+  hydrophobicity or charge instead of by mutation. Likelihood comes from an antibody
+  (AbLang2) or TCR (TCRLang) language model that runs in your browser: residues the model
+  finds unlikely where they sit stand out, which is a quick way to spot suspect mutations
+  or sequencing errors. The model is downloaded once (57 MB) and kept in the browser;
+  paired chains are scored together.
 - **Curation:** mark receptors reviewed, flagged or excluded (keys r, f, x, u), add notes,
   correct the locus or productivity, and choose other alleles. The sequence itself is
   edited in the alignment: click a base to fix or delete it, or to trim the read from

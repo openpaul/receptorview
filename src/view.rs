@@ -110,6 +110,9 @@ pub struct Cell {
     /// end of the sequence ('5' or '3') of a germline-filled or cut base, for the end editor
     #[serde(skip_serializing_if = "Option::is_none")]
     pub e: Option<char>,
+    /// index into AlignmentView.aa of this residue, for colouring by a per-residue score
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub r: Option<usize>,
 }
 
 fn cell(t: impl Into<String>, c: impl Into<String>) -> Cell {
@@ -134,6 +137,11 @@ pub struct AlignmentView {
     /// germline nucleotides added before / after the read
     pub filled_5: usize,
     pub filled_3: usize,
+    /// the protein shown (germline-filled residues included); Cell.r indexes it
+    pub aa: String,
+    /// per residue of `aa`: Kyte-Doolittle hydropathy and charge at pH 7, for colouring
+    pub hydropathy: Vec<f64>,
+    pub charge: Vec<f64>,
     pub vernier: bool,
 }
 
@@ -400,13 +408,23 @@ fn numbered(r: &Annotation) -> Option<AlignmentView> {
                         c.c.push_str(" vernier");
                     }
                     c.h = format!("{}{}", n.map_or("", |n| n.position.as_str()), if vern.contains(k) { " · Vernier residue" } else { "" });
+                    c.r = Some(*k);
                     c
                 })
                 .collect();
             vec![ViewRow { label: scheme.clone(), class: "pos", cells: pos }, ViewRow { label: "Sequence".into(), class: "", cells: seq }]
         })
         .collect();
-    Some(AlignmentView { blocks, filled_5: 0, filled_3: 0, vernier: !r.vernier.is_empty() })
+    let aa_str = String::from_utf8_lossy(aa).into_owned();
+    Some(AlignmentView {
+        blocks,
+        filled_5: 0,
+        filled_3: 0,
+        hydropathy: aa.iter().map(|&a| crate::props::kyte_doolittle(a)).collect(),
+        charge: aa.iter().map(|&a| crate::props::charge(&[a], 7.0) - crate::props::charge(&[], 7.0)).collect(),
+        aa: aa_str,
+        vernier: !r.vernier.is_empty(),
+    })
 }
 
 /// One column of the alignment with everything needed to draw it.
@@ -417,6 +435,8 @@ struct Col {
     /// index into the read; -1 deletion, -2 germline-filled
     i: i64,
     filled: bool,
+    /// index of this column's residue in the displayed protein (AlignmentView.aa)
+    idx: i64,
     /// '5'/'3': germline-filled at that end, or a read base the user cut there
     end: Option<char>,
     cut: bool,
@@ -510,6 +530,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                     end,
                     cut,
                     k: s as i64 - c5.aa_offset,
+                    idx: s as i64,
                     phase: (t % 3) as i64,
                     num: n,
                     region,
@@ -529,6 +550,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                     end,
                     cut,
                     k,
+                    idx: k,
                     phase: if inframe { (c.i - frame) % 3 } else { -1 },
                     num: if k >= 0 { num_by_aa.get(&(k as usize)).map(|n| (*n).clone()) } else { None },
                     region: region_nt,
@@ -615,6 +637,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                         if m.aa_filled { " · from germline, not in the read" } else { "" }
                     );
                 }
+                c.r = (m.phase == 1 && m.idx >= 0).then(|| m.idx as usize);
                 qaa.push(c);
                 gaa.push(cell(
                     match g_aa {
@@ -657,7 +680,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 } else {
                     "deletion".into()
                 };
-                qnt.push(Cell { q: (m.i >= 0 && !m.filled).then_some(m.i as usize), t: m.q.to_string(), c: q_cls, h: title, s: false, e: m.end });
+                qnt.push(Cell { q: (m.i >= 0 && !m.filled).then_some(m.i as usize), t: m.q.to_string(), c: q_cls, h: title, s: false, e: m.end, r: None });
                 let g = if m.g == ' ' {
                     String::new()
                 } else if m.g == m.q && !m.filled {
@@ -697,7 +720,17 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
             ]
         })
         .collect();
-    Some(AlignmentView { blocks, filled_5, filled_3, vernier: !r.vernier.is_empty() })
+    let shown = c5.map_or_else(|| r.aa.clone(), |c| c.aa.clone());
+    let b = shown.as_bytes();
+    Some(AlignmentView {
+        blocks,
+        filled_5,
+        filled_3,
+        hydropathy: b.iter().map(|&a| crate::props::kyte_doolittle(a)).collect(),
+        charge: b.iter().map(|&a| crate::props::charge(&[a], 7.0) - crate::props::charge(&[], 7.0)).collect(),
+        aa: shown,
+        vernier: !r.vernier.is_empty(),
+    })
 }
 
 /// Loci and the reference name, for the "reference lacks this locus" hint.
