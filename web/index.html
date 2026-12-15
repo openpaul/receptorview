@@ -36,14 +36,14 @@
       <div class="section-head"><h2 id="ref-panel-title">Use your own germline set</h2>
         <button type="button" class="link" id="ref-close" aria-label="Close">✕</button></div>
       <p>Compare sequences with germline genes you supply instead of the built-in sets: another
-        species or strain, a personal genotype (for example from TIgGER or IgDiscover), or a newer
-        OGRDB release.</p>
+        species or strain, a personal genotype (for example from <abbr title="Software that infers a personal germline genotype from repertoire data">TIgGER</abbr> or <abbr title="Software that discovers novel germline alleles from repertoire data">IgDiscover</abbr>), or a newer
+        <abbr title="Open Germline Receptor Database, run by the AIRR Community">OGRDB</abbr> release.</p>
       <ul class="ref-help">
-        <li><b>FASTA</b>, one gene per entry. The name has to say the locus and segment:
+        <li><b><abbr title="Plain-text sequence format: a &gt;name line followed by the sequence">FASTA</abbr></b>, one gene per entry. The name has to say the locus and segment:
           <code>IGHV1-2*02</code>, <code>IGHD3-10*01</code>, <code>IGKJ1*01</code>, <code>TRBV20-1*01</code>,
           constant genes as <code>IGHG1</code>, <code>IGKC</code>, <code>TRAC</code>. IMGT-style headers
           (<code>X12345|IGHV1-2*02|Homo sapiens|F|…</code>) and gap dots are fine.</li>
-        <li>Or a <b>TSV</b> with the columns locus, segment (V/D/J/C), allele, functional (1/0/?), sequence,
+        <li>Or a <b><abbr title="Tab-separated values">TSV</abbr></b> with the columns locus, segment (V/D/J/C), allele, functional (1/0/?), sequence,
           like the built-in sets.</li>
         <li>Entries whose name doesn't say what they are are skipped and listed. J genes need their
           W/F-G-x-G motif so the CDR3 end can be found.</li>
@@ -76,13 +76,13 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
           <input type="file" id="file" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi">
           Open files…
         </label>
-        <label>Numbering
+        <label title="Residue numbering scheme. The junction and CDR3 always follow IMGT, as in AIRR.">Numbering
           <select id="scheme">
-            <option value="imgt">IMGT</option>
-            <option value="kabat">Kabat</option>
-            <option value="chothia">Chothia</option>
-            <option value="martin">Martin</option>
-            <option value="aho">AHo</option>
+            <option value="imgt" title="The standard for V(D)J genes, same positions for antibodies and TCRs">IMGT</option>
+            <option value="kabat" title="Classic antibody numbering">Kabat</option>
+            <option value="chothia" title="Kabat variant with structurally placed CDR1/CDR2 loops">Chothia</option>
+            <option value="martin" title="Enhanced Chothia: refined with structural alignments">Martin</option>
+            <option value="aho" title="Honegger &amp; Plückthun: structure-based, fixed length">AHo</option>
           </select>
         </label>
         <span class="spacer"></span>
@@ -96,13 +96,13 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
       <div class="section-head">
         <h2>Results <span id="batch-count" class="muted"></span> <small id="batch-hint" class="muted"></small></h2>
         <div class="view-toggle" role="group" aria-label="View">
-          <button type="button" data-view="table" class="active">Table</button>
-          <button type="button" data-view="pairs">Pairs</button>
+          <button type="button" data-view="table" class="active" title="One row per sequence">Table</button>
+          <button type="button" data-view="pairs" title="Group chains from the same cell_id (or clone_id), heavy next to light">Pairs</button>
         </div>
         <div class="actions">
-          <button type="button" id="dl-airr">AIRR TSV</button>
-          <button type="button" id="dl-completed">Completed FASTA</button>
-          <button type="button" id="dl-json">JSON</button>
+          <button type="button" id="dl-airr" title="Download as an AIRR rearrangement table (tab-separated), for other immune-repertoire tools">AIRR TSV</button>
+          <button type="button" id="dl-completed" title="Download sequences from FR1 codon 1 to the end of J, with missing ends filled from germline">Completed FASTA</button>
+          <button type="button" id="dl-json" title="Download all results as JSON">JSON</button>
         </div>
       </div>
       <div class="table-wrap"><table id="batch-table"></table></div>

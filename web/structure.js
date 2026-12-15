@@ -6,11 +6,12 @@
 const COLOURS = { H: "#7d8b99", L: "#b9c3cd", cdr1: "#e8a33d", cdr2: "#2f9e72", cdr3: "#d0457f", selected: "#ffd400" };
 // `flag`: the residue property (from the plan) an overlay shows
 const OVERLAYS = {
-  mutations: { label: "Mutations vs germline", colour: "#e5484d", flag: "mutated" },
-  vernier: { label: "Vernier residues", colour: "#7b61ff", flag: "vernier" },
-  liabilities: { label: "Liabilities", colour: "#f08c00", flag: "liability" },
+  mutations: { label: "Mutations vs germline", colour: "#e5484d", flag: "mutated", tip: "Colour residues that differ from the assigned germline" },
+  vernier: { label: "Vernier residues", colour: "#7b61ff", flag: "vernier", tip: gloss("Vernier") },
+  liabilities: { label: "Liabilities", colour: "#f08c00", flag: "liability", tip: "Colour residues in liability motifs (see Developability)" },
 };
 
+import { gloss, titleAttr } from "./glossary.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const mb = (b) => `${(b / 1e6).toFixed(0)} MB`;
 
@@ -47,7 +48,7 @@ export function structureCard(plan) {
   return `<section class="card structure">
     <div class="section-head"><h2>3D structure</h2>
       <div class="actions">
-        ${plan.candidates.length ? `<label>Partner chain <select class="st-partner">${opts.join("")}</select></label>` : ""}
+        ${plan.candidates.length ? `<label title="The other chain of the pair, modelled together (taken from cell_id / clone_id or chosen)">Partner chain <select class="st-partner">${opts.join("")}</select></label>` : ""}
         <button type="button" class="st-run ${plan.model ? "primary" : ""}" ${plan.model ? "" : "disabled"}>Predict structure</button>
       </div></div>
     <p class="muted st-info">${plan.model ? `${esc(plan.description)}. Runs in your browser; the model (20 MB) downloads once and is cached.` : ""}</p>
@@ -61,13 +62,13 @@ export function structureCard(plan) {
           <span><i style="background:${COLOURS.cdr1}"></i>CDR1</span><span><i style="background:${COLOURS.cdr2}"></i>CDR2</span><span><i style="background:${COLOURS.cdr3}"></i>CDR3</span>
           <span><i style="background:${COLOURS.selected}"></i>selected</span>
         </div>
-        <div class="st-overlays">${Object.entries(OVERLAYS).map(([k, o]) => `<label><input type="checkbox" data-overlay="${k}"> <i style="background:${o.colour}"></i>${o.label}</label>`).join("")}
-          <label><input type="checkbox" data-overlay="surface"> Surface</label></div>
+        <div class="st-overlays">${Object.entries(OVERLAYS).map(([k, o]) => `<label title="${esc(o.tip)}"><input type="checkbox" data-overlay="${k}"> <i style="background:${o.colour}"></i>${o.label}</label>`).join("")}
+          <label title="Show the molecular surface"><input type="checkbox" data-overlay="surface"> Surface</label></div>
         <div class="st-actions">
           <button type="button" class="mini st-zoom">Zoom to selection</button>
           <button type="button" class="mini st-clear">Clear selection</button>
-          <button type="button" class="mini st-pdb">Download PDB</button>
-          <button type="button" class="mini st-png">Download PNG</button>
+          <button type="button" class="mini st-pdb"${titleAttr("PDB")}>Download PDB</button>
+          <button type="button" class="mini st-png"${titleAttr("PNG")}>Download PNG</button>
         </div>
         <p class="muted st-sel"></p>
         <p class="muted st-caveat">Single model, unrefined (no energy minimisation or ensemble error estimate). Treat loop conformations, especially CDR3, as approximate.</p>

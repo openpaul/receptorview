@@ -2,6 +2,7 @@
 // the WASM module in worker.js, which also keeps the input and results.
 import { EXAMPLES } from "./examples.js";
 import { structureCard, bindStructure } from "./structure.js";
+import { ab, gloss, titleAttr } from "./glossary.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -210,7 +211,7 @@ function select(i) {
   $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-const badge = (cls, text, title = "") => `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
+const badge = (cls, text, title = gloss(text)) => `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
 const prodBadge = (r) => r.error ? badge("bad", "not annotated", r.error)
   : r.productive === true ? badge("good", "productive")
     : r.productive === false ? badge("bad", "non-productive") : badge("neutral", "n/a");
@@ -221,11 +222,12 @@ function renderTable() {
   const showD = rows.some((r) => r.d);
   const showC = rows.some((r) => r.c_call);
   const t = $("#batch-table");
-  t.innerHTML = `<thead><tr><th>#</th><th>ID</th>${showMeta ? "<th>Cell</th><th>Clone</th>" : ""}<th>Locus</th><th>V</th>${showD ? "<th>D</th>" : ""}<th>J</th>${showC ? "<th>Isotype</th>" : ""}<th>CDR3 (aa)</th><th>Productive</th><th>V SHM</th><th>Completed</th></tr></thead>
+  const th = (k) => `<th${titleAttr(k)}>${k}</th>`;
+  t.innerHTML = `<thead><tr><th title="Row number">#</th>${th("ID")}${showMeta ? th("Cell") + th("Clone") : ""}${th("Locus")}${th("V")}${showD ? th("D") : ""}${th("J")}${showC ? th("Isotype") : ""}${th("CDR3 (aa)")}${th("Productive")}${th("V SHM")}${th("Completed")}</tr></thead>
   <tbody>${rows.map((r, i) => `<tr data-i="${i}" class="${i === selected && rows.length > 1 ? "selected" : ""}" title="Show details">
     <td>${i + 1}</td><td class="id" title="${esc(r.id)}">${esc(r.id)}</td>
     ${showMeta ? `<td class="mono">${esc(r.cell_id)}</td><td class="mono">${esc(r.clone_id)}</td>` : ""}
-    <td>${esc(r.locus ?? "–")}</td>
+    <td${titleAttr(r.locus)}>${esc(r.locus ?? "–")}</td>
     <td class="mono">${callOf(r.v)}</td>${showD ? `<td class="mono">${r.d ? callOf(r.d) : ""}</td>` : ""}<td class="mono">${callOf(r.j)}</td>
     ${showC ? `<td title="${esc(r.c_call)}">${esc(r.isotype)}</td>` : ""}
     <td class="mono">${esc(r.cdr3_aa ?? "–")}</td>
@@ -243,11 +245,11 @@ async function renderPairs() {
       <div>${badge("neutral", r.locus ?? "?")} ${prodBadge(r)}</div>
       <div class="mono">${esc(r.v?.call ?? "–")} · ${esc(r.j?.call ?? "–")}</div>
       <div class="mono big-cdr3">${esc(r.cdr3_aa ?? (r.error ? "not annotated" : "–"))}</div>
-      <div class="muted">${r.v_shm != null ? `V SHM ${pct(r.v_shm)}` : ""} · ${esc(r.id)}</div></div>`;
+      <div class="muted">${r.v_shm != null ? `${ab("V SHM")} ${pct(r.v_shm)}` : ""} · ${esc(r.id)}</div></div>`;
   };
   const side = (idx) => idx.map(chain).join("") || '<p class="empty">–</p>';
   const el = $("#pairs");
-  el.innerHTML = `<p class="muted">${plural(groups.length, "group")} · left: IGH / TRB / TRD, right: IGK / IGL / TRA / TRG</p>` + groups.map((g) => `<div class="pair">
+  el.innerHTML = `<p class="muted">${plural(groups.length, "group")} · left: ${["IGH", "TRB", "TRD"].map((l) => ab(l)).join(" / ")}, right: ${["IGK", "IGL", "TRA", "TRG"].map((l) => ab(l)).join(" / ")}</p>` + groups.map((g) => `<div class="pair">
       <div class="pair-head"><strong class="mono">${esc(g.key)}</strong>${g.clones.length ? ` <span class="muted">clone ${esc(g.clones.join(", "))}</span>` : ""}
         ${g.flags.map((f) => badge("bad", f)).join(" ")}</div>
       <div class="pair-body"><div>${side(g.heavy)}</div><div>${side(g.light)}</div></div></div>`).join("");
@@ -308,7 +310,7 @@ function bindDetail(el, d, i) {
 }
 
 function geneBox(label, h, seg) {
-  if (!h) return `<div class="gene"><div class="k">${label}</div><div class="v muted">not found</div></div>`;
+  if (!h) return `<div class="gene"><div class="k"${titleAttr(label)}>${label}</div><div class="v muted">not found</div></div>`;
   const ties = h.ties.filter((t) => t !== h.call);
   const func = h.functional === false ? ` ${badge("bad", "ORF/P", "Non-functional in the reference set")}` : "";
   const alts = h.alternatives.filter((a) => a.call !== h.call);
@@ -320,14 +322,14 @@ function geneBox(label, h, seg) {
     `</optgroup>`,
   ];
   return `<div class="gene ${h.forced ? "forced" : ""}">
-    <div class="k"><span>${label}${h.forced ? ` ${badge("neutral", "chosen", "Chosen by you, not the best hit")}` : ""}</span>
+    <div class="k"><span${titleAttr(label)}>${label}${h.forced ? ` ${badge("neutral", "chosen", "Chosen by you, not the best hit")}` : ""}</span>
       ${alts.length || h.forced ? `<select class="gene-pick" data-seg="${seg}" title="Re-annotate against another allele">${opts.join("")}</select>` : ""}</div>
     <div class="v">${esc(h.call)}${func}</div>
-    <div class="sub">${pct(h.identity)} identity · ${h.q_end - h.q_start} nt</div>
+    <div class="sub" title="Share of aligned bases identical to the germline allele · length of the aligned part of your sequence">${pct(h.identity)} identity · ${h.q_end - h.q_start} ${ab("nt")}</div>
     ${ties.length ? `<div class="ties" title="${esc(ties.join(", "))}">equally good: ${esc(ties.slice(0, 3).join(", "))}${ties.length > 3 ? ` +${ties.length - 3}` : ""}</div>` : ""}</div>`;
 }
 
-const stat = (k, v, title = "") => `<div class="stat"><span class="k"${title ? ` title="${esc(title)}"` : ""}>${k}</span><span class="v">${v}</span></div>`;
+const stat = (k, v, title = gloss(k)) => `<div class="stat"${title ? ` title="${esc(title)}"` : ""}><span class="k">${k}</span><span class="v">${v}</span></div>`;
 
 function summaryCard({ r, hint, strip }) {
   const s = r.shm;
@@ -348,14 +350,14 @@ function summaryCard({ r, hint, strip }) {
       ${r.vj_in_frame === false ? badge("bad", "V–J out of frame") : ""}
       ${r.conserved_cys === false ? badge("bad", "Cys104 missing") : ""}
       ${r.conserved_trp_phe === false ? badge("bad", "Trp/Phe118 missing") : ""}
-      <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} nt`} · ${esc(r.scheme.toUpperCase())} numbering${r.reference ? ` · ${esc(r.reference)}` : ""}</span>
+      <span class="muted">${r.input_type === "aa" ? "protein" : `${r.sequence.length} ${ab("nt")}`} · ${ab(r.scheme.toUpperCase())} numbering${r.reference ? ` · ${esc(r.reference)}` : ""}</span>
     </div>
     ${r.error ? `<ul class="notes error"><li>${esc(r.error)}${hint ? ` ${esc(hint)}` : ""}</li></ul>` : ""}
     ${r.input_type === "nt" && r.v ? `<div class="genes">${geneBox("V gene", r.v, "v")}${heavy ? geneBox("D gene", r.d, "d") : ""}${geneBox("J gene", r.j, "j")}${r.c ? geneBox("C gene", r.c, "c") : ""}</div>` : ""}
     ${r.error ? "" : `<div class="cdr3-box">
-      <div class="stat"><span class="k" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)">Junction (aa)</span><span class="big">${junction}</span></div>
-      ${r.cdr3_aa ? stat("CDR3 length", `${r.cdr3_aa.length} aa`) : ""}
-      ${s ? stat("V mutations (nt)", `${s.v_mutations} / ${s.v_aligned} · ${pct(s.v_frequency)}`) + stat("V mutations (aa)", `${s.v_aa_mutations} / ${s.v_aa_aligned} · ${pct(s.v_aa_frequency)}`) : ""}
+      <div class="stat" title="IMGT junction: CDR3 plus the conserved Cys104 and Trp/Phe118 (shown grey)"><span class="k">Junction (aa)</span><span class="big">${junction}</span></div>
+      ${r.cdr3_aa ? stat("CDR3 length", `${r.cdr3_aa.length} aa`, "IMGT CDR3: the junction without the conserved Cys104 and Trp/Phe118") : ""}
+      ${s ? stat("V mutations (nt)", `${s.v_mutations} / ${s.v_aligned} · ${pct(s.v_frequency)}`, "Somatic hypermutation: nucleotides that differ from the germline V gene, out of the V nucleotides aligned") + stat("V mutations (aa)", `${s.v_aa_mutations} / ${s.v_aa_aligned} · ${pct(s.v_aa_frequency)}`, "Amino acids that differ from the germline V gene, out of the V codons aligned") : ""}
     </div>`}
     ${stripHTML(strip)}
     ${r.notes.length && !r.error ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
@@ -368,14 +370,14 @@ function stripHTML(parts) {
   const total = parts.reduce((a, x) => a + x.n, 0);
   return `<div class="strip">${parts.map((x) => {
     const part = x.read < x.n;
-    const title = `${x.label}: ${x.aa}${part ? ` · ${x.read} of ${x.n} aa in the read, the rest from germline` : ""}`;
+    const title = `${gloss(x.label) ? gloss(x.label) + "\n" : ""}${x.label}: ${x.aa}${part ? ` · ${x.read} of ${x.n} aa in the read, the rest from germline` : ""}`;
     return `<div class="r-${x.name}${x.read === 0 ? " absent" : part ? " partial" : ""}" style="flex:${Math.max(x.n, 3) / total}" title="${esc(title)}">${x.label}<small>${part ? `${x.read}/${x.n}` : x.n} aa</small></div>`;
   }).join("")}</div>`;
 }
 
 /** Blocks of labelled rows of cells, as computed in Rust. */
 const blocksHTML = (blocks) => blocks.map((block) => `<div class="aln-block">${block.map((row) =>
-  `<div class="lab">${esc(row.label)}</div><div class="row ${row.class}">${row.cells.map((c) =>
+  `<div class="lab"${titleAttr(row.label)}>${esc(row.label)}</div><div class="row ${row.class}">${row.cells.map((c) =>
     `<span${c.c ? ` class="${c.c}"` : ""}${c.h ? ` title="${esc(c.h)}"` : ""}>${c.s ? `<small>${esc(c.t)}</small>` : esc(c.t)}</span>`).join("")}</div>`).join("")}</div>`).join("");
 
 function alignmentCard({ alignment: a }) {
@@ -383,15 +385,15 @@ function alignmentCard({ alignment: a }) {
   return `<section class="card">
     <div class="section-head"><h2>Alignment to germline</h2></div>
     <div class="aln-legend">
-      <span><i style="background:var(--mut-r)"></i>replacement</span>
-      <span><i style="background:var(--mut-s)"></i>silent</span>
-      <span><i style="background:var(--warn)"></i>indel</span>
-      <span><i style="background:var(--cdr1)"></i>CDR1</span>
-      <span><i style="background:var(--cdr2)"></i>CDR2</span>
-      <span><i style="background:var(--cdr3)"></i>CDR3</span>
-      ${a.vernier ? `<span><u class="vernier-key">X</u> Vernier residue</span>` : ""}
+      <span><i style="background:var(--mut-r)"></i>${ab("replacement")}</span>
+      <span><i style="background:var(--mut-s)"></i>${ab("silent")}</span>
+      <span><i style="background:var(--warn)"></i>${ab("indel")}</span>
+      <span><i style="background:var(--cdr1)"></i>${ab("CDR1")}</span>
+      <span><i style="background:var(--cdr2)"></i>${ab("CDR2")}</span>
+      <span><i style="background:var(--cdr3)"></i>${ab("CDR3")}</span>
+      ${a.vernier ? `<span><u class="vernier-key">X</u> ${ab("Vernier", "Vernier residue")}</span>` : ""}
       <span>“.” = identical to germline</span>
-      ${filled.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${filled.join(", ")})</span>` : ""}
+      ${filled.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${filled.join(", ").replace(/ nt /g, ` ${ab("nt")} `)})</span>` : ""}
     </div>
     <div class="aln">${blocksHTML(a.blocks)}</div>
   </section>`;
@@ -399,7 +401,7 @@ function alignmentCard({ alignment: a }) {
 
 function numberedCard({ numbered: a }) {
   return `<section class="card"><div class="section-head"><h2>Numbered sequence</h2></div>
-    ${a.vernier ? `<div class="aln-legend"><span><u class="vernier-key">X</u> Vernier residue (Foote &amp; Winter)</span></div>` : ""}
+    ${a.vernier ? `<div class="aln-legend"><span><u class="vernier-key">X</u> ${ab("Vernier", "Vernier residue")} (Foote &amp; Winter)</span></div>` : ""}
     <div class="aln">${blocksHTML(a.blocks)}</div></section>`;
 }
 
@@ -407,16 +409,16 @@ function mutationsCard({ r, aa_changes, vernier_changed, mutations }) {
   if (r.input_type === "aa") return "";
   const s = r.shm;
   const rs = s ? `<div class="props">
-      ${stat("R / S in CDRs", `${s.r_cdr} / ${s.s_cdr}`)}${stat("R / S in FRs", `${s.r_fr} / ${s.s_fr}`)}
-      ${stat("Indels (V)", `${s.insertions} ins · ${s.deletions} del`)}${stat("aa changes (V+J)", aa_changes.length)}
+      ${stat("R / S in CDRs", `${s.r_cdr} / ${s.s_cdr}`, "Replacement (changes the amino acid) / silent (does not) nucleotide mutations in the V gene's CDRs. Many R mutations in CDRs can point to antigen selection.")}${stat("R / S in FRs", `${s.r_fr} / ${s.s_fr}`, "Replacement / silent nucleotide mutations in the V gene's framework regions")}
+      ${stat("Indels (V)", `${s.insertions} ${ab("insertion", "ins")} · ${s.deletions} ${ab("deletion", "del")}`, "Nucleotides inserted into or deleted from the V gene, relative to germline")}${stat("aa changes (V+J)", aa_changes.length, "Amino acids that differ from germline in the V and J genes (listed below; CDR changes highlighted)")}
     </div>` : "";
   const aaList = aa_changes.length
-    ? `<p class="mono" style="word-break:break-word">${aa_changes.map((m) => `<span class="${m.cdr ? "sev-medium" : ""}" title="${m.region}">${esc(m.label)}</span>`).join(" ")}</p>` : "";
+    ? `<p class="mono" style="word-break:break-word">${aa_changes.map((m) => `<span class="${m.cdr ? "sev-medium" : ""}" title="${m.region}: ${esc(gloss(m.region))}">${esc(m.label)}</span>`).join(" ")}</p>` : "";
   const vernier = r.vernier.length
     ? `<p class="muted" style="font-size:13px">Vernier residues: ${r.vernier.length}, changed from germline: ${vernier_changed.length ? `<span class="mono sev-medium">${esc(vernier_changed.join(" "))}</span>` : "none"}</p>` : "";
   const table = mutations.length
-    ? `<details class="more-table"><summary>All ${plural(mutations.length, "nucleotide mutation")}</summary><div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Gene</th><th>Germline pos</th><th>Change</th><th>Type</th><th>Region</th><th>${esc(r.scheme.toUpperCase())}</th><th>aa</th></tr></thead><tbody>
-      ${mutations.map((m) => `<tr><td>${m.segment}</td><td class="mono">${m.g_pos}</td><td class="mono">${esc(m.change)}</td><td>${m.kind}</td><td>${m.region}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa)}</td></tr>`).join("")}
+    ? `<details class="more-table"><summary>All ${plural(mutations.length, "nucleotide mutation")}</summary><div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th${titleAttr("Gene")}>Gene</th><th${titleAttr("Germline pos")}>Germline pos</th><th${titleAttr("Change")}>Change</th><th${titleAttr("Type")}>Type</th><th${titleAttr("Region")}>Region</th><th${titleAttr(r.scheme)}>${esc(r.scheme.toUpperCase())}</th><th${titleAttr("aa")}>aa</th></tr></thead><tbody>
+      ${mutations.map((m) => `<tr><td${titleAttr(m.segment)}>${m.segment}</td><td class="mono">${m.g_pos}</td><td class="mono">${esc(m.change)}</td><td${titleAttr(m.kind)}>${m.kind}</td><td${titleAttr(m.region)}>${m.region}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa)}</td></tr>`).join("")}
       </tbody></table></div></details>`
     : `<p class="empty">No mutations relative to the assigned germline.</p>`;
   return `<section class="card"><h3>Somatic mutations</h3>${rs}${aaList}${vernier}${table}</section>`;
@@ -428,13 +430,13 @@ function developabilityCard({ r, hydro, liabilities }) {
   return `<section class="card">
     <h3>Developability <span class="muted">(variable domain, sequence-based)</span></h3>
     <div class="props">
-      ${stat("pI", p.isoelectric_point.toFixed(2))}${stat("Charge pH 7.4", `${p.charge_ph7_4 > 0 ? "+" : ""}${p.charge_ph7_4.toFixed(1)}`)}
-      ${stat("GRAVY", p.gravy.toFixed(3))}${stat("MW", `${(p.molecular_weight / 1000).toFixed(2)} kDa`)}
-      ${stat("ε280", p.extinction_280.toFixed(0))}${stat("Length", `${p.length} aa`)}
+      ${stat("pI", p.isoelectric_point.toFixed(2), "Isoelectric point: the pH at which the domain has no net charge")}${stat("Charge pH 7.4", `${p.charge_ph7_4 > 0 ? "+" : ""}${p.charge_ph7_4.toFixed(1)}`, "Net charge at physiological pH 7.4, estimated from the pKa values of charged side chains and the termini")}
+      ${stat("GRAVY", p.gravy.toFixed(3), "Grand average of hydropathy: the mean Kyte–Doolittle hydropathy per residue. Above 0 is hydrophobic, below 0 hydrophilic.")}${stat("MW", `${(p.molecular_weight / 1000).toFixed(2)} kDa`, "Molecular weight of the variable domain")}
+      ${stat("ε280", p.extinction_280.toFixed(0), "Molar extinction coefficient at 280 nm, in M⁻¹ cm⁻¹, from Trp, Tyr and cystines (all Cys assumed paired). Divide A280 by it for the molar concentration.")}${stat("Length", `${p.length} aa`, "Residues in the numbered variable domain")}
     </div>
     ${hydro ? hydroPlot(hydro) : ""}
-    ${liabilities.length ? `<div class="table-wrap"><table><thead><tr><th>Liability</th><th>Motif</th><th>Position</th><th>Region</th><th>Severity</th></tr></thead><tbody>
-      ${liabilities.map((l) => `<tr><td>${esc(l.kind)}</td><td class="mono">${esc(l.motif)}</td><td class="mono">${esc(l.position)}</td><td>${l.region}</td><td class="sev-${l.severity}">${l.severity}</td></tr>`).join("")}
+    ${liabilities.length ? `<div class="table-wrap"><table><thead><tr><th${titleAttr("Liability")}>Liability</th><th${titleAttr("Motif")}>Motif</th><th${titleAttr("Position")}>Position</th><th${titleAttr("Region")}>Region</th><th${titleAttr("Severity")}>Severity</th></tr></thead><tbody>
+      ${liabilities.map((l) => `<tr><td${titleAttr(l.kind)}>${esc(l.kind)}</td><td class="mono">${esc(l.motif)}</td><td class="mono">${esc(l.position)}</td><td${titleAttr(l.region)}>${l.region}</td><td class="sev-${l.severity}"${titleAttr(l.severity)}>${l.severity}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">No liability motifs found.</p>`}
   </section>`;
 }
@@ -443,7 +445,7 @@ function hydroPlot({ values, bands, window }) {
   const W = 600, H = 140, pad = 18;
   const x = (i) => pad + (i / (values.length - 1)) * (W - 2 * pad);
   const y = (v) => H / 2 - (v / 4.5) * (H / 2 - pad);
-  const rects = bands.map((b) => `<rect x="${x(b.start)}" y="${pad / 2}" width="${Math.max(1, x(b.end) - x(b.start))}" height="${H - pad}" fill="var(--${b.name})" opacity="0.7"><title>${b.label}</title></rect>
+  const rects = bands.map((b) => `<rect x="${x(b.start)}" y="${pad / 2}" width="${Math.max(1, x(b.end) - x(b.start))}" height="${H - pad}" fill="var(--${b.name})" opacity="0.7"><title>${b.label}: ${esc(gloss(b.label))}</title></rect>
      <text x="${x(b.start) + 2}" y="${H - 4}">${b.label}</text>`).join("");
   const d = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   return `<div class="hydro"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kyte-Doolittle hydropathy, window ${window}">
@@ -460,15 +462,15 @@ function sequencesCard({ r, sequences }) {
     `<small>${s.filled.filter(Boolean).length} of ${s.aa.length} residues (faded) come from the germline, not the read</small>`;
   const row = (s, k) => `<details class="seqrow">
     <summary><span class="name">${esc(s.label)}</span><span class="preview mono">${esc(s.aa || s.nt)}</span>
-      <span class="btns">${s.nt && nt ? `<button class="mini" data-copy="${k}:nt">copy nt</button>` : ""}${s.aa ? `<button class="mini" data-copy="${k}:aa">copy aa</button>` : ""}</span></summary>
+      <span class="btns">${s.nt && nt ? `<button class="mini" data-copy="${k}:nt" title="Copy the nucleotide sequence">copy nt</button>` : ""}${s.aa ? `<button class="mini" data-copy="${k}:aa" title="Copy the amino-acid sequence">copy aa</button>` : ""}</span></summary>
     <div class="full">${s.note ? `<small>${esc(s.note)}</small>` : ""}
       ${s.nt && nt ? `<div class="mono">${esc(s.nt)}</div>` : ""}
       ${s.aa ? `<div class="mono">${s.filled ? faded(s) : esc(s.aa)}</div>` : ""}</div>
   </details>`;
   return `<section class="card">
     <div class="section-head"><h2>Sequences &amp; downloads</h2>
-      <div class="actions">${r.completed ? `<button type="button" data-dl="completed" title="FR1 codon 1 to the end of J, missing ends filled from germline">Completed FASTA</button>` : ""}
-      <button type="button" data-dl="airr">AIRR TSV</button><button type="button" data-dl="json">JSON</button></div></div>
+      <div class="actions">${r.completed ? `<button type="button" data-dl="completed" ${titleAttr("Completed FASTA")}>Completed FASTA</button>` : ""}
+      <button type="button" data-dl="airr"${titleAttr("AIRR TSV")}>AIRR TSV</button><button type="button" data-dl="json"${titleAttr("JSON")}>JSON</button></div></div>
     <p class="muted hint">Click a row to see the full nucleotide and protein sequence.</p>
     <div class="seqrows">${sequences.map(row).join("")}</div></section>`;
 }
