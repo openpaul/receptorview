@@ -604,6 +604,25 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     } else {
         finish_numbering(&mut out, &chains, scheme, Some(frame), None, 0);
     }
+    // out of frame: the junction still runs from the V Cys104 codon to the end of the J
+    // Trp/Phe118 codon in the read (AIRR), not to a codon of the V frame
+    if out.vj_in_frame == Some(false) {
+        let v_anchor_q = v_allele.anchor.and_then(|anchor| {
+            v.aln.as_ref()?.pairs().iter().find_map(|p| match p {
+                (Some(a), Some(b)) if *b == anchor => Some(*a),
+                _ => None,
+            })
+        });
+        if let (Some(a), Some(b)) = (v_anchor_q, j_anchor_q) {
+            if b > a + 3 && b + 3 <= q.len() {
+                let jn = String::from_utf8_lossy(&q[a..b + 3]).into_owned();
+                out.cdr3 = Some(jn[3..jn.len() - 3].to_string());
+                out.cdr3_aa = Some(translate(&q[a + 3..b], 0));
+                out.junction_aa = Some(translate(&q[a..b + 3], 0));
+                out.junction = Some(jn);
+            }
+        }
+    }
 
     // stop codon between V start and J end
     let span_end = j.as_ref().map_or(n, |j| j.q_end);
