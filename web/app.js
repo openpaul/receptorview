@@ -38,7 +38,10 @@ let detailToken = 0;
 let colourBy = localStorage.getItem("receptorview-colour-by") ?? "mut";
 const NOTICE_KEY = "receptorview-notice-seen";
 const NOTICE_VERSION = "1"; // bump when the notice itself changes, to show it again
-const plmScores = new Map(); // chain index → per-residue log-likelihoods
+const plmScores = new Map(); // protein sequence → per-residue log-likelihoods (so edits and new input never reuse old scores)
+const scoring = new Map(); // protein sequence → scoring in progress (a pair is scored once)
+/** The protein sequence drawn in a chain's alignment. */
+const aaOf = (el) => (el.querySelector(".aln")?.dataset.aa ?? "").replace(/[^A-Z]/g, "");
 const partners = new Map(); // sequence → chosen 3D partner (-2 none)
 
 const seqEl = $("#seq");
@@ -787,7 +790,7 @@ const scales = new Map(); // chain index → {hyd, chg} per residue
 /** Paint one chain's alignments in the current scheme (all of them, when it is on screen). */
 function paintPart(part) {
   const i = +part.dataset.chain;
-  const vals = colourBy === "plm" ? plmScores.get(i) : scales.get(i)?.[colourBy];
+  const vals = colourBy === "plm" ? plmScores.get(aaOf(part)) : scales.get(i)?.[colourBy];
   part.querySelectorAll(".aln").forEach((aln) => {
     aln.querySelectorAll("[data-r]").forEach((c) => {
       c.classList.remove("cb", ...[...c.classList].filter((x) => x.startsWith("cb-")));
@@ -808,8 +811,22 @@ function bindColourBy(el, d, i) {
   if (a) scales.set(i, { hyd: a.hydropathy, chg: a.charge });
   const note = () => el.querySelector(".cb-note");
   const fetchScores = async (sel) => {
-    if (plmScores.has(i)) return true;
-    const aa = (el.querySelector(".aln")?.dataset.aa ?? "").replace(/[^A-Z]/g, "");
+    const aa = aaOf(el);
+    if (plmScores.has(aa)) return true;
+    if (scoring.has(aa)) return scoring.get(aa);
+    const job = scoreChain(sel);
+    const partner = partnerChain(i);
+    scoring.set(aa, job);
+    if (partner) scoring.set(partner.aa, job);
+    try {
+      return await job;
+    } finally {
+      scoring.delete(aa);
+      if (partner) scoring.delete(partner.aa);
+    }
+  };
+  const scoreChain = async (sel) => {
+    const aa = aaOf(el);
     if (!aa) return false;
     if (!(await modelsInstalled())) {
       note().textContent = "The language models are not installed on this server (run `pixi run -e models models`).";
@@ -820,19 +837,22 @@ function bindColourBy(el, d, i) {
     const partner = partnerChain(i);
     const heavyFirst = !isLight(d.r.locus);
     sel.disabled = true;
-    note().textContent = `Scoring with ${name}…`;
+    // progress under the alignment and in the status line, so it shows wherever you look
+    const show = (text) => { note().innerHTML = `<span class="busy">${esc(text)}</span>`; setStatus(text); };
+    show(`Scoring with ${name}…`);
+    const t0 = performance.now();
     try {
-      const res = await scoreResidues(model, heavyFirst ? aa : partner?.aa ?? "", heavyFirst ? partner?.aa ?? "" : aa, (p) => {
-        note().textContent =
-          p.stage === "download" ? `Downloading the ${name} model: ${(p.loaded / 1e6).toFixed(0)} of ${(p.total / 1e6).toFixed(0)} MB (kept in this browser)`
-          : p.stage === "load" ? `Starting ${name}…`
-          : "Scoring…";
-      });
-      plmScores.set(i, heavyFirst ? res.first : res.second);
-      if (partner) plmScores.set(partner.i, heavyFirst ? res.second : res.first);
+      const res = await scoreResidues(model, heavyFirst ? aa : partner?.aa ?? "", heavyFirst ? partner?.aa ?? "" : aa, (p) => show(
+        p.stage === "download" ? `Downloading the ${name} model: ${(p.loaded / 1e6).toFixed(0)} of ${(p.total / 1e6).toFixed(0)} MB (once; kept in this browser)`
+        : p.stage === "load" ? `Starting ${name}…`
+        : `Scoring with ${name}…`));
+      setStatus(`Likelihood from ${name}${partner ? " (pair scored together)" : ""} · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      plmScores.set(aa, heavyFirst ? res.first : res.second);
+      if (partner) plmScores.set(partner.aa, heavyFirst ? res.second : res.first);
       return true;
     } catch (e) {
       note().textContent = `Could not score this chain: ${e.message}`;
+      setStatus(`Likelihood: could not score this chain: ${e.message}`);
       return false;
     } finally {
       sel.disabled = false;
@@ -849,6 +869,15 @@ function bindColourBy(el, d, i) {
     });
   });
   if (colourBy !== "mut") paintPart(el);
+  // Likelihood stays chosen across reloads and receptors: score this chain when it is shown
+  // (after the partner chain is on the page too, so the pair is scored together)
+  const sel = el.querySelector("select.colour-by");
+  if (colourBy === "plm" && sel && !plmScores.has(aaOf(el))) {
+    setTimeout(async () => {
+      if (!el.isConnected || colourBy !== "plm") return;
+      if (await fetchScores(sel)) repaintAll();
+    }, 0);
+  }
 }
 
 /** The receptor's other chain, as it is drawn next to this one: the paired language models

@@ -15,7 +15,7 @@ sequences never leave the page.
 It does a lot of things, but the main features are:
 
 - Use OGRDB germline sets to annotate BCR and TCR on your computer fast ([OGRDB](https://ogrdb.airr-community.org))
-- Use Immunum numbering (IMGT, Kabat, North) and regions (CDR, FR, vernier) ([immunum](https://github.com/immunum/immunum))
+- Use Immunum numbering (IMGT, Kabat, Chothia, Martin, AHo) and regions (CDR, FR, vernier) ([immunum](https://github.com/immunum/immunum))
 - Allows you to view and curate your sequences, including changing the germline gene assignment and filling in missing nucleotides at the start or end of the sequence
 
 Much more such as 3D modelling, liability motifs, physicochemical properties, and export to AIRR TSV or completed FASTA.

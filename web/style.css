@@ -571,3 +571,8 @@ dialog.wide { max-width: min(760px, 92vw); }
 .warn-box { border: 1px solid var(--warn); border-radius: 8px; padding: 0.5rem 0.7rem; margin: 0.6rem 0; font-size: 13px; }
 .warn-box p { margin: 0.3rem 0 0; }
 .row.end { display: flex; justify-content: flex-end; margin-top: 0.9rem; }
+
+/* a small spinner before progress text */
+.busy::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; vertical-align: -0.1em;
+  border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
