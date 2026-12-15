@@ -139,7 +139,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **V acceptance:** score ≥ 60 (short reads), and hits under 150 need ≥ 80% identity.
   Unrelated genes align over 35–45 nt at 60–71%; VRC01-like 30% SHM still passes (tests
   `heavily_mutated_v_is_called`, `tests/reference.rs`).
-- **C genes:** the first 450 nt of each constant gene (`data/references/human.tsv`, segment
+- **C genes:** the first 450 nt of each constant gene (the `ensembl/human_c` part, segment
   `C`). IGHC comes from OGRDB, the rest from the Ensembl canonical CDS (the leading `N` of
   the split codon is stripped). A hit must start within 12 nt of the C gene's 5′ end.
   Isotype labels: `isotype()` in `src/annotate/complete.rs`.
@@ -147,14 +147,14 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   matching nt, ≥ 85% identity) plus poly-A/T runs of ≥ 10.
 - **Germline versions:** `scripts/fetch_refs.py` writes `web/refs/parts/` (one file per
   OGRDB set release, KI TCR download, Ensembl release; never changed once written),
-  `web/refs/manifest.json`, and the latest version of each species to
-  `data/references/<id>.tsv` (built in). A version is the state of a species' OGRDB sets on
+  and `web/refs/manifest.json`. `build.rs` assembles the newest version of each species from
+  the parts into `OUT_DIR` for `include_str!` (no merged copy is committed; `cargo run
+  --example germline -- human` prints it). A version is the state of a species' OGRDB sets on
   one release date, id YYYYMMDD. Sources without versions (KI TCR) are recorded by
   download date YYYYMMDD; an identical new download keeps the old date. Older versions of
   TCR and constant parts are not available, so all versions share the current ones. The
   page fetches an older version's parts, checks their SHA-256 and passes them to
-  `load_version`; `refs::assemble` must match the script's `assemble` (a test rebuilds
-  every latest version from its parts). Results and exports record "Human 20260527".
+  `load_version`; `refs::assemble` (src/assemble.rs, shared with build.rs) merges a version's parts. Results and exports record "Human 20260527".
 - **Input calls:** `input.rs` keeps an AIRR table's `v_call`/`d_call`/`j_call` as meta
   `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
   none). Ours stay the calls; the list marks differences with ≠, and the AIRR export

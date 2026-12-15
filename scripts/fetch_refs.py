@@ -4,7 +4,8 @@ Writes
   web/refs/parts/…tsv       one file per source and version (OGRDB set release, KI TCR
                             download, Ensembl release); old ones are kept, never changed
   web/refs/manifest.json    the parts, and per species the versions built from them
-  data/references/<id>.tsv  the latest version of each species, built into the app
+
+The latest version of each species is built into the app by build.rs from these files.
 
 A version of a species is the state of its OGRDB sets on one release date: for every date on
 which one of them had a release, the latest release of each set by then. Its id is that date
@@ -130,18 +131,6 @@ def tsv(rows: list) -> str:
     return "".join("\t".join(r) + "\n" for r in rows)
 
 
-def assemble(texts: list) -> str:
-    """A version from its parts: sorted by locus, segment, allele; first of a name kept."""
-    rows = [tuple(l.split("\t")) for t in texts for l in t.splitlines() if l]
-    rows.sort(key=lambda r: (r[0], "VDJC".index(r[1]), r[2]))
-    seen, out = set(), []
-    for r in rows:
-        if (r[0], r[2]) not in seen:
-            seen.add((r[0], r[2]))
-            out.append(r)
-    return tsv(out)
-
-
 class Store:
     """The parts on disk and their manifest entries."""
 
@@ -238,9 +227,7 @@ def main(root: Path) -> None:
     for sid, vs in species:
         name, latin, sources = SPECIES[sid]
         out["species"].append({"id": sid, "name": name, "species": latin, "sources": sources or MOUSE_SOURCES, "versions": vs})
-        data = assemble([store.text(k) for k in vs[0]["parts"]])
-        (root / "data" / "references" / f"{sid}.tsv").write_text(data)
-        print(f"{sid}: {len(vs)} versions, latest {vs[0]['id']} ({data.count(chr(10))} alleles)", file=sys.stderr)
+        print(f"{sid}: {len(vs)} versions, latest {vs[0]['id']}", file=sys.stderr)
     (root / "web" / "refs" / "manifest.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 

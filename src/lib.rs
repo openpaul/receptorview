@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod align;
+pub mod assemble;
 pub mod annotate;
 pub mod export;
 pub mod formats;

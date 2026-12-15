@@ -130,11 +130,12 @@ fn info_for(sp: &SpeciesEntry, v: &VersionEntry) -> RefInfo {
 
 pub const K: usize = 10;
 
-/// The latest version of each species, built in (written by scripts/fetch_refs.py).
+/// The latest version of each species, built in: assembled by build.rs from the parts in
+/// web/refs/ (the manifest's newest version), so no merged copy is kept in the repository.
 pub const BUILTINS: [(&str, &str); 3] = [
-    ("human", include_str!("../data/references/human.tsv")),
-    ("mouse_c57bl6", include_str!("../data/references/mouse_c57bl6.tsv")),
-    ("mouse_balbc", include_str!("../data/references/mouse_balbc.tsv")),
+    ("human", include_str!(concat!(env!("OUT_DIR"), "/human.tsv"))),
+    ("mouse_c57bl6", include_str!(concat!(env!("OUT_DIR"), "/mouse_c57bl6.tsv"))),
+    ("mouse_balbc", include_str!(concat!(env!("OUT_DIR"), "/mouse_balbc.tsv"))),
 ];
 static LOADED: [OnceLock<Refs>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
 /// A reference set replacing the default (human) one. Custom sets are leaked: swaps are rare
@@ -204,15 +205,7 @@ pub fn version_files(id: &str, version: &str) -> Result<Vec<(String, String)>, S
     Ok(v.parts.iter().filter_map(|k| manifest().parts.get(k)).map(|p| (p.file.clone(), p.sha256.clone())).collect())
 }
 
-/// A version's rows from its parts' texts, in the manifest's order: sorted by locus, segment
-/// and allele, keeping the first of a name (as scripts/fetch_refs.py `assemble`).
-pub fn assemble(texts: &[&str]) -> String {
-    let mut rows: Vec<Vec<&str>> = texts.iter().flat_map(|t| t.lines()).filter(|l| !l.is_empty()).map(|l| l.split('\t').collect()).filter(|f: &Vec<&str>| f.len() >= 5).collect();
-    let seg = |x: &str| "VDJC".find(x).unwrap_or(4);
-    rows.sort_by(|a, b| (a[0], seg(a[1]), a[2]).cmp(&(b[0], seg(b[1]), b[2])));
-    let mut seen = std::collections::HashSet::new();
-    rows.into_iter().filter(|r| seen.insert((r[0], r[2]))).map(|r| r.join("\t") + "\n").collect()
-}
+pub use crate::assemble::assemble;
 
 /// Build an older version from its parts' texts (in `version_files` order) and switch to it.
 pub fn load_version(id: &str, version: &str, texts: &[&str]) -> Result<(), String> {

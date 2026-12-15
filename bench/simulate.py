@@ -1,6 +1,6 @@
 """Simulate V(D)J rearrangements with a known truth, for benchmarking.
 
-Uses the built-in human germline set (data/references/human.tsv): functional V and J alleles
+Uses the built-in human germline set (`cargo run --example germline -- human`): functional V and J alleles
 whose conserved codons (V Cys104, J Trp/Phe118) can be found, and D genes for IGH and TRB.
 Each sequence: the full V (from codon 1, trimmed 0-6 nt at its 3' end, never into the Cys
 codon), N1, D (IGH/TRB, trimmed 0-4 nt at both ends), N2, J (trimmed 0-6 nt at its 5' end,
@@ -11,7 +11,7 @@ sequences are made out of frame on purpose (productive = F).
 Writes FASTA and a truth TSV: sequence_id, locus, v_call, d_call, j_call, junction,
 productive, shm. Alleles identical over the used part are listed with commas.
 
-    python bench/simulate.py data/references/human.tsv 2000 out_dir [seed]
+    python bench/simulate.py human.tsv 2000 out_dir [seed]
 """
 import random
 import re

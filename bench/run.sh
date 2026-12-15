@@ -6,8 +6,9 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$1; n=${2:-2000}; seed=${3:-1}
 mkdir -p "$work/db"
-python "$here/bench/simulate.py" "$here/data/references/human.tsv" "$n" "$work" "$seed"
-python "$here/bench/igblast_db.py" "$here/data/references/human.tsv" "$work/db"
+(cd "$here" && cargo run -q --release --example germline -- human > "$work/human.tsv")
+python "$here/bench/simulate.py" "$work/human.tsv" "$n" "$work" "$seed"
+python "$here/bench/igblast_db.py" "$work/human.tsv" "$work/db"
 for f in "$work"/db/*.fasta; do makeigblastdb -in "$f" -dbtype nucl -parse_seqids -out "${f%.fasta}" > /dev/null; done
 # IgBLAST is told which sequences are antibodies and which TCRs; receptorview is not
 python - "$work" <<'PY'

@@ -3,7 +3,7 @@ against the same genes. Writes {ig,tr}_{V,D,J}.fasta and a J auxiliary file (cod
 and CDR3 end per J allele, from its Trp/Phe118 codon) in out_dir; build the databases with
 makeigblastdb.
 
-    python bench/igblast_db.py data/references/human.tsv out_dir
+    python bench/igblast_db.py human.tsv out_dir
 """
 import sys
 from pathlib import Path
