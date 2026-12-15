@@ -163,6 +163,16 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   (`refs::set_locus_on`): its V genes are not searched, so reads of it get no call. The
   setting is global like the germline set, kept in projects (`loci_off`) and in
   localStorage.
+- **Benchmark:** `bench/run.sh` simulates rearrangements (`bench/simulate.py`), builds
+  IgBLAST databases from the same germline set (`bench/igblast_db.py`), runs both tools
+  (receptorview through `examples/annotate.rs`, one thread) and plots `docs/benchmark.png`
+  (`bench/compare.py`). Run it in a scratch pixi env with bioconda `igblast` and
+  `matplotlib`. Result for 0.1: equal accuracy, IgBLAST ~1.6× faster.
+- **Out-of-frame junctions:** run from the V Cys104 codon to the end of the J Trp/Phe118
+  codon in the read (AIRR), taken from the V and J alignments, not from the numbering.
+- **Version:** `version()` in lib.rs returns Cargo.toml's version; the bar and About show
+  it. Releases are tagged `vX.Y.Z`.
+- **Screenshots:** `scripts/screenshots.py` (Playwright) against a local server.
 - **Downloads are one file:** `Session::export(kind, only)` writes all chains, or a
   receptor's chains, into one file (AIRR: a row per chain, paired chains share a
   cell_id). The detail offers downloads per receptor, not per chain.

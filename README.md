@@ -2,7 +2,13 @@
 
 BCR and TCR V(D)J annotation for human, and mouse antibodies, that runs entirely in the browser (Rust → WebAssembly).
 Paste sequences or drop files (FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1);
-sequences never leave the page.
+sequences never leave the page. Version 0.1 (alpha).
+
+![Paired antibodies and TCRs in the list, one receptor's chains side by side](docs/screenshots/overview.png)
+
+| Alignment to germline | Curation | Mutations |
+|---|---|---|
+| ![Codon-aligned read and germline with IMGT numbering, regions and mutations](docs/screenshots/alignment.png) | ![Status, note, locus, productivity and end choices per chain](docs/screenshots/curation.png) | ![Somatic mutations by region](docs/screenshots/mutations.png) |
 
 ## What it does
 
@@ -80,6 +86,30 @@ sequences never leave the page.
   residues and liabilities can be overlaid. Exports: PDB (antibody numbering) and PNG.
   Each model (20 MB) is downloaded on first use and cached in the browser until you delete
   it. Predictions are single, unrefined models.
+
+## Benchmark against IgBLAST
+
+2000 simulated human rearrangements (IGH, IGK, IGL, TRA, TRB), from the built-in germline
+set: random V/D/J alleles, trimmed ends, N additions, somatic mutations of 0–15 % in
+antibody V and J, and about 10 % out of frame. IgBLAST 1.22 (bioconda) got databases built
+from the same germline set, so both tools choose among the same alleles, and was told
+which sequences are antibodies and which TCRs; receptorview was not.
+
+![Accuracy of receptorview and IgBLAST on simulated rearrangements, overall and by mutation rate](docs/benchmark.png)
+
+| Correct (2000 sequences) | receptorview | IgBLAST |
+|---|---:|---:|
+| V gene | 100.0% | 100.0% |
+| J gene | 99.9% | 99.8% |
+| D gene | 93.8% | 93.7% |
+| Junction, exact to the base | 99.8% | 99.9% |
+| Productive | 100.0% | 99.9% |
+
+Gene calls count as right when the first allele named belongs to a true gene (alleles
+identical over the simulated part are ties). Both tools are equally accurate here; IgBLAST
+is faster (33 s against 55 s for the 2000 sequences, one thread each). Simulated data
+are kinder than real reads: no sequencing errors, no indels, no novel alleles. Rerun with
+`bench/run.sh <work dir> [n] [seed]` (needs igblast and matplotlib).
 
 ## Run it locally
 
