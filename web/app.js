@@ -1018,7 +1018,7 @@ const COLOUR_BY = {
 };
 /** Thresholds per scheme: the value's bucket, 0–4. */
 const bucketOf = {
-  plm: (v) => (v < -6 ? 0 : v < -4 ? 1 : v < -2.5 ? 2 : v < -1 ? 3 : 4),
+  plm: (v) => (v < -3.5 ? 0 : v < -2 ? 1 : v < -1 ? 2 : v < -0.3 ? 3 : 4),
   hyd: (v) => (v < -3 ? 0 : v < -1 ? 1 : v < 1 ? 2 : v < 3 ? 3 : 4),
   chg: (v) => (v < -0.5 ? 0 : v < -0.05 ? 1 : v <= 0.05 ? 2 : v <= 0.5 ? 3 : 4),
 };

@@ -534,7 +534,7 @@ button.loc:hover { background: color-mix(in srgb, var(--loc) 22%, transparent); 
 .cb-plm-0 { background: #ec4647; color: #fff; }
 .cb-plm-1 { background: #f49a5a; }
 .cb-plm-2 { background: #f7d08a; }
-.cb-plm-3 { background: #e9eef3; }
+.cb-plm-3 { background: #fbebc4; }
 .cb-plm-4 { background: transparent; }
 .cb-hyd-0 { background: #257de0; color: #fff; }
 .cb-hyd-1 { background: #9dc8f7; }
@@ -550,7 +550,7 @@ button.loc:hover { background: color-mix(in srgb, var(--loc) 22%, transparent); 
   .cb-plm-0 { background: #b3282a; }
   .cb-plm-1 { background: #a85c17; }
   .cb-plm-2 { background: #6f5a1f; }
-  .cb-plm-3 { background: #2b3238; }
+  .cb-plm-3 { background: #4a4122; }
   .cb-hyd-0 { background: #1b64be; }
   .cb-hyd-1 { background: #27496e; }
   .cb-hyd-2 { background: #2b3238; }
