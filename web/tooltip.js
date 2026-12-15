@@ -1,13 +1,10 @@
 // Hover and tap tooltips for every element with a `title` (or an SVG `<title>` child).
 // The browser's own title tooltip does not show in every browser, never on touch screens,
-// and only after a delay; this draws one itself. The first time the pointer reaches an
+// and only after a delay; this draws one itself, at once. The first time the pointer reaches an
 // element, its title moves to `data-tip` so the native tooltip does not show as well.
-
-const DELAY = 250; // ms before a hover tooltip appears
 
 let box = null;
 let current = null;
-let timer = 0;
 
 function tipBox() {
   if (!box) {
@@ -45,7 +42,6 @@ function owner(el) {
 }
 
 function show(el) {
-  clearTimeout(timer);
   const b = tipBox();
   current = el;
   b.textContent = el.dataset.tip;
@@ -64,7 +60,6 @@ function show(el) {
 }
 
 function hide() {
-  clearTimeout(timer);
   if (current) current.removeAttribute("aria-describedby");
   current = null;
   if (box) box.hidden = true;
@@ -75,7 +70,7 @@ document.addEventListener("pointerover", (e) => {
   const el = owner(e.target);
   if (el === current) return;
   hide();
-  if (el) timer = setTimeout(() => show(el), DELAY);
+  if (el) show(el);
 });
 
 document.addEventListener("pointerout", (e) => {
