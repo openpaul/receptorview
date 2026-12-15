@@ -120,6 +120,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 | Swappable reference sets (human built in; custom FASTA/TSV) | done |
 | In-browser 3D structure (predict, view, select residues, export PDB/PNG) | done |
 | GitHub repo + Pages deployment | todo (ask first) |
+| Plasmid input: annotate a whole vector, with a plasmid map | idea, a feature of its own (see below) |
 
 ## Design notes
 
@@ -268,6 +269,23 @@ Curation roadmap (agreed 2026-12-15), in this order; step 1 is done:
 5. ~~Germline V/J calls from protein.~~
 6. **Junction analysis:** N1/D/N2, P nucleotides, 3′V/5′D/3′D/5′J trimming.
 7. **AIRR alignment columns + CIGARs, and a Summary tab** (gene usage, CDR3 length, SHM).
+
+Plasmid support (idea, raised 2026-12-15; a whole new feature, not started). Today a
+plasmid works only when it carries one chain: `annotate_nt` takes the best V over the
+whole sequence and looks for J after it, so the vector is ignored and the C gene gives
+the isotype (tested with synthetic 5.8 kb vectors around germline inserts, both
+strands, in about 1.5 s each). Gaps found:
+- A plasmid with two chains (heavy-2A-light, bicistronic) reports only the best V; the
+  light chain appears only as an "alternative" in the heavy chain's V list.
+- Nothing is known about the vector: promoter, leader/signal peptide, tags, 2A/linker,
+  selection marker, ORFs, restriction sites.
+Sketch: find every V(D)J region in the sequence and make each one a record
+(`plasmid_1`, `plasmid_2`, pairing automatically), then a plasmid map (circular or linear)
+annotating the vector features and the chains, perhaps with a small built-in feature
+library (common promoters, tags, 2A peptides) and ORF finding. Decide the scope first:
+splitting chains is small and useful alone; the map is the big part.
+Also open for Sanger (.ab1): per-base quality (`PCON`) is not read, so noisy read ends
+are annotated as they are; trim or colour low-quality bases.
 
 Older items, still open:
 
