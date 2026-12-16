@@ -212,18 +212,20 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   (`refs::set_locus_on`): its V genes are not searched, so reads of it get no call. The
   setting is global like the germline set, kept in projects (`loci_off`) and in
   localStorage.
-- **Benchmark:** `bench/run.sh` simulates rearrangements (`bench/simulate.py`), builds
+- **Benchmark:** `bench/run.sh` simulates rearrangements (`bench/simulate.py`: the seven
+  loci take turns, 14 000 by default, antibodies cycle through 0–15 % mutation), builds
   IgBLAST databases from the same germline set (`bench/igblast_db.py`), runs both tools
   (receptorview through `examples/annotate.rs`, one thread) and plots `docs/benchmark.png`
-  (`bench/compare.py`). Run it in a scratch pixi env with bioconda `igblast` and
-  `matplotlib`. Result for 0.1: equal accuracy, IgBLAST ~1.6× faster; for 0.5.5
-  (SIMD lanes, 2026-12-16): equal accuracy, receptorview ~8× faster (4 s against 33 s).
-  `run.sh`'s timing includes cargo's build; time `examples/annotate.rs` again on its own.
+  by locus (`bench/compare.py`). Run it in a scratch pixi env with bioconda `igblast` and
+  `matplotlib`. Result for 0.5.5 + anchor fixes (2026-12-16): about equal accuracy,
+  receptorview ~7× faster (30 s against 207 s). `run.sh`'s timing includes cargo's build;
+  time `examples/annotate.rs` again on its own if it rebuilt.
 - **Out-of-frame junctions:** run from the V Cys104 codon to the end of the J Trp/Phe118
   codon in the read (AIRR), taken from the V and J alignments, not from the numbering.
   When a mutated read's local alignment stops short of an anchor codon (V 3' end, J 5'
   end), `anchor_in_query` places it from the nearest aligned base (≤ 12 nt, no indel
-  assumed). The V anchor is the first Cys of Y-Y-C-C (IGLV2-11, -23), as in IMGT.
+  assumed). The V anchor is the first Cys with Tyr/Phe two before it: the first Cys of
+  Y-Y-C-C (IGLV2-11, -23, as in IMGT), the second of a Y-C-C.
 - **Version:** `version()` in lib.rs returns Cargo.toml's version; the bar and About show
   it. Releases are tagged `vX.Y.Z`.
 - **Screenshots:** `scripts/screenshots.py` (Playwright) against a local server.

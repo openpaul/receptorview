@@ -22,27 +22,29 @@ Much more such as 3D modelling, liability motifs, physicochemical properties, an
 
 ## Benchmark against IgBLAST
 
-2000 simulated human rearrangements (IGH, IGK, IGL, TRA, TRB), from the built-in germline
-set: random V/D/J alleles, trimmed ends, N additions, somatic mutations of 0–15 % in
-antibody V and J, and about 10 % out of frame. IgBLAST 1.22 (bioconda) got databases built
-from the same germline set, so both tools choose among the same alleles, and was told
-which sequences are antibodies and which TCRs; receptorview was not.
+14 000 simulated human rearrangements, 2000 for each locus (IGH, IGK, IGL, TRA, TRB, TRG,
+TRD), from the built-in germline set: random V/D/J alleles, trimmed ends, N additions,
+somatic mutations of 0–15 % in antibody V and J (each rate equally often), and about 10 %
+out of frame. IgBLAST 1.22 (bioconda) got databases built from the same germline set, so
+both tools choose among the same alleles, and was told which sequences are antibodies and
+which TCRs; receptorview was not.
 
-![Accuracy of receptorview and IgBLAST on simulated rearrangements, overall and by mutation rate](docs/benchmark.png)
+![Accuracy of receptorview and IgBLAST on simulated rearrangements by locus, and antibodies by mutation rate](docs/benchmark.png)
 
-| Correct (2000 sequences) | receptorview | IgBLAST |
+| Correct (14 000 sequences) | receptorview | IgBLAST |
 |---|---:|---:|
-| V gene | 100.0% | 100.0% |
-| J gene | 99.9% | 99.8% |
-| D gene | 93.8% | 93.7% |
-| Junction, exact to the base | 100.0% | 99.9% |
+| V gene | 99.9% | 99.8% |
+| J gene | 99.8% | 99.7% |
+| D gene (IGH, TRB, TRD) | 90.0% | 88.4% |
+| Junction, exact to the base | 100.0% | 99.7% |
 | Productive | 100.0% | 99.9% |
 
 Gene calls count as right when the first allele named belongs to a true gene (alleles
-identical over the simulated part are ties). Both tools are equally accurate here;
-receptorview is faster (4 s against 33 s for the 2000 sequences, one thread each). Simulated data
-are kinder than real reads: no sequencing errors, no indels, no novel alleles. Rerun with
-`bench/run.sh <work dir> [n] [seed]` (needs igblast and matplotlib).
+identical over the simulated part are ties). The tools are about equally accurate; the
+differences are in heavily mutated antibodies, where receptorview keeps the junction exact.
+receptorview is about 7× faster (30 s against 207 s for the 14 000 sequences, one thread
+each). Simulated data are kinder than real reads: no sequencing errors, no indels, no novel
+alleles. Rerun with `bench/run.sh <work dir> [n] [seed]` (needs igblast and matplotlib).
 
 ## Run it locally
 
