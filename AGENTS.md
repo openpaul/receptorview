@@ -334,8 +334,10 @@ Older items, still open:
   chosen scheme and Kabat for the Vernier residues). So a new scheme takes about 0.1 s for
   900 sequences in WASM (0.3 s in the page) and going back to a germline set used before
   as little; a new set still aligns (~2.6 s) (test
-  `new_scheme_reuses_gene_calls_with_the_same_result`). Kept: 20 000 gene calls, 60 000
-  numberings, then each cache starts again. The refresh chunks grow to about 50 ms each.
+  `new_scheme_reuses_gene_calls_with_the_same_result`). Kept: 20 000 gene calls (~5 kB
+  each) and 60 000 numberings (a few kB each, up to three per sequence), then each cache
+  starts again. Kept low on purpose (decided 2026-12-16): beyond ~20 000 sequences a new
+  scheme aligns again; users with that many sequences expect a tool like this to be slow. The refresh chunks grow to about 50 ms each.
   immunum takes no species and reports none (only chain, scheme, positions, confidence),
   so there is nothing to check against the germline set's species.
   `run()` in app.js shows a new input as it is annotated: the first 4 sequences (≈100 ms to
@@ -344,10 +346,22 @@ Older items, still open:
   again (numbering, germline set, loci, undo) uses `refresh` (`Session::refresh`): rows are
   replaced in place, the receptor on screen first (also one picked meanwhile), then the list
   from the top. `load_project` keeps the old results when the sequences are the same, so
-  undo/redo goes this way too. A card in the bottom right ("Aligning sequences", bar,
+  undo/redo goes this way too. A card in the bottom right ("Aligning sequences", or "Numbering sequences" for a new scheme; bar,
   count, and what started it: "Kabat numbering", "new germline set", "IGK switched off",
   "undo"; `run(why)` and `progress` in app.js) shows when a run takes over 0.5 s; it replaced the germline
-  swap's top bar and greyed-out workspace. There is no virtualised table yet.
+  swap's top bar and greyed-out workspace.
+- **Large inputs (50 000 sequences):** the list is virtual (`renderTable` / `paintRows` in
+  app.js: only the rows in view plus 25 on each side, spacer rows for the rest, one row
+  height measured from the page; `revealSelected` scrolls only on key moves and jumps, and
+  the scroll position survives redraws). `receptorOf` is a Map, sorting computes each
+  value once and uses one `Intl.Collator`. The worker keeps the receptors per change
+  (`session::read_paired`; `session::with` forgets them, `with_same_pairs` keeps them for a
+  status or note and only updates statuses, and the page then asks `receptors_of` for the
+  changed ones). The 3D partner picker offers the 200 closest names, like the pairing
+  picker. Autosave makes the project text once (`callText`, no JSON round trip), and undo
+  keeps at most ~300 M characters of snapshots (at least one step). A status key with 50k
+  sequences: ~30 ms to the updated card (was ~1.4 s); renumbering 50k repeated sequences:
+  ~6 s (the annotation steps after the gene calls, ~0.1 ms each).
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
 - **`post.md`** mentions North (dropped) and doesn't mention SHM, reversion, liabilities or

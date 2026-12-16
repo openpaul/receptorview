@@ -22,10 +22,13 @@ worker.onmessage = ({ data }) => {
   data.error ? p.reject(new Error(data.error)) : p.resolve(data.result);
 };
 /** Call an exported WASM function in the worker. */
-const call = (fn, ...args) => new Promise((resolve, reject) => {
+const call = (fn, ...args) => send(fn, args, false);
+/** `call`, returning the JSON text itself (for results the page only stores, like the project). */
+const callText = (fn, ...args) => send(fn, args, true);
+const send = (fn, args, raw) => new Promise((resolve, reject) => {
   const id = nextId++;
   pending.set(id, { resolve, reject });
-  worker.postMessage({ id, fn, args });
+  worker.postMessage({ id, fn, args, raw });
 });
 
 // ---------- state ----------
@@ -51,12 +54,20 @@ const seqEl = $("#seq");
 const setStatus = (text) => { $("#status").textContent = text; $("#list-status").textContent = text; };
 const scheme = () => $("#scheme").value;
 /** The receptor that holds chain `i`. */
-const receptorOf = (i) => receptors.find((x) => x.heavy === i || x.light === i || x.extra.includes(i));
+const receptorOf = (i) => {
+  // indexed once per `receptors` array: the list asks for every row, and there can be 50 000
+  if (byChain.of !== receptors) {
+    byChain = { of: receptors, map: new Map() };
+    for (const x of receptors) for (const c of [x.heavy, x.light, ...x.extra]) if (c != null) byChain.map.set(c, x);
+  }
+  return byChain.map.get(i);
+};
+let byChain = { of: null, map: new Map() };
 const refreshReceptors = async () => { receptors = await call("receptors"); };
 
 // ---------- annotation ----------
 /** Annotate the input. `why`: what started it, for the progress card ("Kabat numbering", "undo"…). */
-async function run(why = "") {
+async function run(why = "", title = "Aligning sequences") {
   const token = ++runToken;
   const text = seqEl.value.trim();
   if (!text) {
@@ -85,7 +96,7 @@ async function run(why = "") {
     rowsInput = input.text;
   }
   const t0 = performance.now();
-  progress.start(token, why);
+  progress.start(token, why, title);
   try {
     if (same && annotated === total) {
       if (!(await refreshAll(token, total))) return;
@@ -211,9 +222,10 @@ const progress = (() => {
   let timer = 0;
   let reason = "";
   return {
-    start(token, why) {
+    start(token, why, title) {
       owner = token;
       reason = why;
+      $("#progress-title").textContent = title;
       clearTimeout(timer);
       el.hidden = true;
       $("#progress-bar").style.width = "0%";
@@ -234,7 +246,7 @@ const progress = (() => {
 
 const start = () => { selected = 0; run(); };
 $("#run").addEventListener("click", start);
-$("#scheme").addEventListener("change", (e) => rows.length && run(`${e.target.selectedOptions[0].textContent} numbering`));
+$("#scheme").addEventListener("change", (e) => rows.length && run(`${e.target.selectedOptions[0].textContent} numbering`, "Numbering sequences"));
 seqEl.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") start(); });
 seqEl.addEventListener("paste", () => setTimeout(start, 0));
 document.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("click", () => {
@@ -502,6 +514,7 @@ splitter.addEventListener("keydown", (e) => {
 // Expand: the list takes the whole window with every column
 const setWide = (on) => {
   workspace.classList.toggle("wide", on);
+  rowH = 0; // measured again: the expanded list can have taller rows
   $("#widen").textContent = on ? "Back to details" : "Expand";
   renderList();
 };
@@ -619,13 +632,16 @@ function computeOrder() {
   });
   const col = (chainView ? CHAIN_COLUMNS : RECEPTOR_COLUMNS).find((c) => c.key === sort.key);
   if (col) {
+    // each item's value once, then one collator (50 000 rows: a few hundred ms instead of seconds)
+    const key = new Map(idx.map((k) => [k, col.sort(k)]));
     idx.sort((a, b) => {
-      const x = col.sort(a), y = col.sort(b);
-      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sort.dir || a - b;
+      const x = key.get(a), y = key.get(b);
+      return (typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x), String(y))) * sort.dir || a - b;
     });
   }
   order = idx;
 }
+const collator = new Intl.Collator(undefined, { numeric: true });
 $("#filter").addEventListener("input", () => renderList());
 $("#status-filter").addEventListener("change", () => renderList());
 
@@ -649,11 +665,12 @@ function renderList() {
 /** The chain to select for a list item. */
 const chainOfItem = (k) => (view === "chains" ? k : receptors[k].heavy ?? receptors[k].light ?? receptors[k].extra[0]);
 
-function select(i, { scroll = true } = {}) {
+function select(i, { scroll = true, reveal = true } = {}) {
   if (wide()) workspace.classList.remove("wide"), ($("#widen").textContent = "Expand");
   selected = i;
   showInput = false;
   render();
+  if (reveal) revealSelected();
   // wide windows: the detail pane scrolls on its own; narrow ones: the page does
   if (scroll) matchMedia("(max-width: 800px)").matches ? $("#detail").scrollIntoView({ block: "start" }) : $("#main").scrollTo({ top: 0 });
 }
@@ -691,22 +708,92 @@ const prodMark = (r) => {
 };
 const callOf = (h) => `${esc(h?.call ?? "–")}${h?.forced ? " ✎" : ""}${h?.input ? ` <span class="differs" title="Your file calls this ${esc(h.input)}. receptorview keeps its own call: mutations, CDRs and numbering come from its alignment.">≠</span>` : ""}`;
 
+// The table is virtual: only the rows in view (and a margin) are in the page, with spacer
+// rows for the rest, so 50 000 rows cost what 60 do. Rows have one height (ROW_H, measured).
+let rowH = 0;
+const OVERSCAN = 25;
+const tableWrap = $("#batch .table-wrap");
+
 function renderTable() {
   const cols = columns();
   const t = $("#batch-table");
   const arrow = (c) => (sort.key === c.key ? (sort.dir > 0 ? " ▲" : " ▼") : "");
+  // keep the scroll position: while the new table is built the box is briefly empty, and the
+  // browser would put it back at the top
+  const keep = tableWrap.scrollTop;
+  t.innerHTML = `<thead><tr>${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!wide() && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead><tbody><tr class="vspace" aria-hidden="true"><td colspan="${cols.length}" style="height:${order.length * (rowH || 26)}px"></td></tr></tbody>`;
+  tableWrap.scrollTop = keep;
+  paintRows();
+}
+
+/** Draw the rows in view. */
+function paintRows() {
+  const tbody = $("#batch-table tbody");
+  if (!tbody) return;
+  const cols = columns();
+  if (!order.length) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length}" class="empty">Nothing matches the filter.</td></tr>`;
+    return;
+  }
+  const h = rowH || 26;
+  const head = $("#batch-table thead")?.offsetHeight ?? 0;
+  const top = Math.max(0, tableWrap.scrollTop - head);
+  const from = Math.max(0, Math.floor(top / h) - OVERSCAN);
+  const to = Math.min(order.length, Math.ceil((top + tableWrap.clientHeight) / h) + OVERSCAN);
   const current = view === "chains" ? selected : receptors.indexOf(receptorOf(selected));
-  t.innerHTML = `<thead><tr>${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!wide() && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead>
-  <tbody>${order.map((k) => `<tr data-k="${k}" class="${k === current ? "selected" : ""}${view === "receptors" && !receptors[k].confident ? " unsure" : ""}">${cols.map((c) => c.cell(k)).join("")}</tr>`).join("")}</tbody>`;
-  if (!order.length) t.insertAdjacentHTML("beforeend", `<tbody><tr><td colspan="${cols.length}" class="empty">Nothing matches the filter.</td></tr></tbody>`);
-  t.querySelectorAll("tbody tr[data-k]").forEach((tr) => tr.addEventListener("click", () => select(chainOfItem(+tr.dataset.k))));
-  // a header click sorts ascending, then descending, then back to the input order
-  t.querySelectorAll("th[data-sort]").forEach((th) => th.addEventListener("click", () => {
-    const k = th.dataset.sort;
-    sort = sort.key !== k ? { key: k, dir: 1 } : sort.dir > 0 ? { key: k, dir: -1 } : { key: null, dir: 1 };
-    renderList();
-  }));
-  t.querySelector("tr.selected")?.scrollIntoView({ block: "nearest" });
+  const spacer = (n) => (n ? `<tr class="vspace" aria-hidden="true"><td colspan="${cols.length}" style="height:${n * h}px"></td></tr>` : "");
+  let html = spacer(from);
+  for (let p = from; p < to; p++) {
+    const k = order[p];
+    html += `<tr data-k="${k}" class="${k === current ? "selected" : ""}${view === "receptors" && !receptors[k].confident ? " unsure" : ""}">${cols.map((c) => c.cell(k)).join("")}</tr>`;
+  }
+  tbody.innerHTML = html + spacer(order.length - to);
+  // measure the row height once (it follows the font size); draw again if the guess was off
+  const first = tbody.querySelector("tr[data-k]");
+  if (!rowH && first) {
+    rowH = first.getBoundingClientRect().height || 26;
+    if (Math.abs(rowH - h) > 0.5) paintRows();
+  }
+}
+
+let paintQueued = false;
+tableWrap.addEventListener("scroll", () => {
+  if (paintQueued) return;
+  paintQueued = true;
+  requestAnimationFrame(() => { paintQueued = false; paintRows(); });
+}, { passive: true });
+addEventListener("resize", () => paintRows());
+
+// one listener for the whole table: rows select, headers sort (ascending, descending, input order)
+$("#batch-table").addEventListener("click", (e) => {
+  const tr = e.target.closest("tbody tr[data-k]");
+  if (tr) return select(chainOfItem(+tr.dataset.k), { reveal: false });
+  const th = e.target.closest("th[data-sort]");
+  if (!th) return;
+  const k = th.dataset.sort;
+  sort = sort.key !== k ? { key: k, dir: 1 } : sort.dir > 0 ? { key: k, dir: -1 } : { key: null, dir: 1 };
+  renderList();
+});
+
+/** Scroll the list so the selected item is in view (after moving with the keys or jumping to it), not on every redraw. */
+function revealSelected() {
+  const current = view === "chains" ? selected : receptors.indexOf(receptorOf(selected));
+  const p = order.indexOf(current);
+  if (p < 0) return;
+  const h = rowH || 26;
+  const head = $("#batch-table thead")?.offsetHeight ?? 0;
+  const y = p * h;
+  const top = tableWrap.scrollTop;
+  const view_h = tableWrap.clientHeight - head;
+  if (y < top) tableWrap.scrollTop = y;
+  else if (y + h > top + view_h) tableWrap.scrollTop = y + h - view_h;
+  paintRows();
+  // the estimate can be off by a little (row heights are fractional): measure and correct
+  const tr = $("#batch-table tr.selected");
+  if (!tr) return;
+  const box = tableWrap.getBoundingClientRect(), row = tr.getBoundingClientRect();
+  if (row.bottom > box.bottom) tableWrap.scrollTop += row.bottom - box.bottom;
+  else if (row.top < box.top + head) tableWrap.scrollTop -= box.top + head - row.top;
 }
 
 // ---------- detail: the selected chain's receptor, chains side by side ----------
@@ -839,8 +926,17 @@ async function curate(fn, ...args) {
     setStatus(e.message);
     return false;
   }
-  await refreshReceptors();
-  render();
+  // a status or note doesn't change the pairing: update just the receptors of these chains
+  const changed = fn === "set_status" ? JSON.parse(args[0]) : fn === "set_note" ? [args[0]] : null;
+  const patched = changed && (await call("receptors_of", JSON.stringify(changed))).every((x) => {
+    const old = receptorOf(chainsOf(x)[0]);
+    return old && Object.assign(old, x);
+  });
+  if (!patched) await refreshReceptors();
+  // the card first (its data comes from the worker), then the list, which is drawn at once
+  const detail = renderDetail();
+  layout(); showHistory(); renderList();
+  await detail;
   autosave();
   return true;
 }
@@ -1379,13 +1475,14 @@ async function save() {
   const when = stamp();
   let text = null;
   try {
-    text = rows.length ? JSON.stringify(await call("project", "")) : null;
+    // once, as text: the undo history keeps it without a time, the browser with one
+    text = rows.length ? await callText("project", "") : null;
   } catch {}
   if (restoring) undoStack.now = text; // the restored state, as the worker writes it back
   else record(text);
   try {
     if (!rows.length) await idb("delete", "current");
-    else await idb("put", "current", { text: JSON.stringify(await call("project", when)), saved: when });
+    else await idb("put", "current", { text: text.replace('"saved":""', `"saved":${JSON.stringify(when)}`), saved: when });
     $("#saved").textContent = rows.length ? `Saved in this browser ${when.slice(-5)}` : "";
     $("#saved").title = "Your sequences and choices are kept in this browser and come back when you open the page again. Use Save in the toolbar to keep a copy as a file.";
   } catch (e) {
@@ -1396,6 +1493,7 @@ async function save() {
 
 // ---------- undo / redo: whole-project snapshots, kept in memory for this tab ----------
 const HISTORY_MAX = 40;
+const HISTORY_CHARS = 300e6;
 const undoStack = { past: [], now: undefined, future: [] }; // project JSON, or null for an empty session
 let restoring = false;
 /** Add the state after a change; the first state seen is the starting point. */
@@ -1403,8 +1501,12 @@ function record(text) {
   if (text === undoStack.now) return;
   if (undoStack.now !== undefined) {
     undoStack.past.push(undoStack.now);
-    if (undoStack.past.length > HISTORY_MAX) undoStack.past.shift();
     undoStack.future = [];
+    // at most HISTORY_MAX steps and about HISTORY_CHARS of snapshots: with 50 000 sequences a
+    // snapshot is tens of MB, so a large session keeps fewer steps (always at least one)
+    const size = (t) => t?.length ?? 0;
+    let total = undoStack.past.reduce((n, t) => n + size(t), size(text));
+    while (undoStack.past.length > 1 && (undoStack.past.length > HISTORY_MAX || total > HISTORY_CHARS)) total -= size(undoStack.past.shift());
   }
   undoStack.now = text;
   showHistory();

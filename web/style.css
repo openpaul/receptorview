@@ -458,6 +458,11 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .how.warn { color: var(--warn); }
 .how.muted { color: var(--muted); border-color: var(--line); }
 #batch-table tr.unsure td.id { font-style: italic; }
+/* the virtual list's stand-ins for the rows out of view */
+#batch-table tr.vspace, #batch-table tr.vspace:hover { background: none; cursor: default; }
+#batch-table tr.vspace td { padding: 0; border: 0; }
+/* one row height, so the virtual list can place rows by index */
+#batch-table tbody td { white-space: nowrap; }
 #batch-table td.cdr3 { max-width: 11ch; overflow: hidden; text-overflow: ellipsis; }
 .workspace.wide #batch-table td.cdr3 { max-width: none; }
 #batch-table td.marks .mark + .mark { margin-left: 0.3rem; }
