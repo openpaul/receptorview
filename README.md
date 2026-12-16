@@ -35,7 +35,7 @@ which sequences are antibodies and which TCRs; receptorview was not.
 | V gene | 100.0% | 100.0% |
 | J gene | 99.9% | 99.8% |
 | D gene | 93.8% | 93.7% |
-| Junction, exact to the base | 99.8% | 99.9% |
+| Junction, exact to the base | 100.0% | 99.9% |
 | Productive | 100.0% | 99.9% |
 
 Gene calls count as right when the first allele named belongs to a true gene (alleles

@@ -221,6 +221,9 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `run.sh`'s timing includes cargo's build; time `examples/annotate.rs` again on its own.
 - **Out-of-frame junctions:** run from the V Cys104 codon to the end of the J Trp/Phe118
   codon in the read (AIRR), taken from the V and J alignments, not from the numbering.
+  When a mutated read's local alignment stops short of an anchor codon (V 3' end, J 5'
+  end), `anchor_in_query` places it from the nearest aligned base (≤ 12 nt, no indel
+  assumed). The V anchor is the first Cys of Y-Y-C-C (IGLV2-11, -23), as in IMGT.
 - **Version:** `version()` in lib.rs returns Cargo.toml's version; the bar and About show
   it. Releases are tagged `vX.Y.Z`.
 - **Screenshots:** `scripts/screenshots.py` (Playwright) against a local server.
