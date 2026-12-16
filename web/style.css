@@ -394,6 +394,10 @@ a.tb-btn { text-decoration: none; }
 .workspace.wide { grid-template-columns: minmax(0, 1fr); }
 .workspace.wide .splitter, .workspace.wide .detail-pane { display: none; }
 /* List hidden (toolbar List button or B): the detail takes the whole window */
+/* previous / next in the toolbar: only while the list is hidden */
+.list-nav { display: none; align-items: flex-end; }
+body:has(.workspace.no-list:not(.empty)) .list-nav { display: flex; }
+.list-pos { font: 500 11.5px var(--mono); padding: 0 0.2rem 0.45rem; white-space: nowrap; }
 .workspace.no-list { grid-template-columns: minmax(0, 1fr); }
 .workspace.no-list .list-pane, .workspace.no-list .splitter { display: none; }
 

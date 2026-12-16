@@ -84,14 +84,16 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   id), then neighbours in the input (a suggestion, shown as “check”). Cells with more
   chains keep the productive ones as the pair and list the rest. The list shows receptors
   (or chains); in the receptor view the detail shows both chains side by side (in the chain
-  view only the chain clicked, its status and downloads for it alone, 3D alone by default), with a partner picker, “keep
+  view only the chain clicked, its status and downloads for it alone, 3D alone by default,
+  "→ Partner" to open its partner and "Show as pair" to switch to the receptor view), with a partner picker, “keep
   alone”, “back to automatic” and “Confirm pair”. Pairs share a `cell_id` in the AIRR
   export (the receptor's name when the input had none).
 - **App shell:** full-window layout: Mac-style toolbar (Open, Save, Input │ Undo, Redo, Clear session │ Germline popup with set, version and
   loci │ Numbering │ Export, About),
   a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
   ↑/↓ or j/k to move; the List button at the left of the bar or b hides it like a sidebar,
-  remembered in localStorage, and ↑/↓ still move while it is hidden) and a detail pane that scrolls on its own. The input card is the
+  remembered in localStorage, and ↑/↓ still move while it is hidden; then the bar shows
+  Previous / Next with the position, `move()` and `showListPos()` in app.js) and a detail pane that scrolls on its own. The input card is the
   start screen and comes back with the Input button; files drop anywhere. Germline upload
   and About are `<dialog>`s. Tooltips are drawn by `web/tooltip.js` (glossary texts).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,

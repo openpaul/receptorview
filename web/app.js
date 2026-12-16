@@ -675,7 +675,7 @@ function renderList() {
   const what = view === "chains" ? "chain" : "receptor";
   const paired = receptors.filter(isPair).length;
   $("#batch-count").textContent = order.length === total ? `${plural(total, what)}${view === "receptors" ? ` · ${paired} paired` : ""}` : `${order.length} of ${plural(total, what)}`;
-  renderTable();
+  renderTable();  showListPos(); // filtering or sorting moves the selection in the list
 }
 
 /** The chain to select for a list item. */
@@ -687,8 +687,13 @@ function select(i, { scroll = true, reveal = true } = {}) {
   showInput = false;
   render();
   if (reveal) revealSelected();
-  // wide windows: the detail pane scrolls on its own; narrow ones: the page does
-  if (scroll) matchMedia("(max-width: 800px)").matches ? $("#detail").scrollIntoView({ block: "start" }) : $("#main").scrollTo({ top: 0 });
+  // wide windows: the detail pane scrolls on its own; narrow ones: the page does, down past
+  // the list to the detail; with the list hidden back to the top, so the bar (and its
+  // Previous / Next) stays in view
+  if (!scroll) return;
+  if (!matchMedia("(max-width: 800px)").matches) $("#main").scrollTo({ top: 0 });
+  else if (workspace.classList.contains("no-list")) scrollTo({ top: 0 }), $("#main").scrollTo({ top: 0 });
+  else $("#detail").scrollIntoView({ block: "start" });
 }
 
 // move through the list with the arrow keys or j / k, unless typing somewhere
@@ -706,12 +711,31 @@ addEventListener("keydown", (e) => {
   const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!step || !order.length) return;
   e.preventDefault();
+  move(step);
+});
+
+/** Where the selection is in the list as sorted and filtered: [index, length]; -1 if not in it. */
+function listPos() {
   const list = order.map(chainOfItem);
   const cur = view === "chains" ? selected : chainOfItem(receptors.indexOf(receptorOf(selected)));
-  const at = list.indexOf(cur);
+  return [list.indexOf(cur), list, cur];
+}
+/** Select the next (1) or previous (-1) item of the list, as sorted and filtered. */
+function move(step) {
+  if (!order.length) return;
+  const [at, list, cur] = listPos();
   const next = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + step))];
   if (next !== cur) select(next);
-});
+}
+/** The toolbar's previous / next buttons (shown while the list is hidden) and their position. */
+function showListPos() {
+  const [at, list] = listPos();
+  $("#list-pos").textContent = list.length ? `${at < 0 ? "–" : at + 1} / ${list.length}` : "";
+  $("#prev-item").disabled = at <= 0;
+  $("#next-item").disabled = at < 0 || at >= list.length - 1;
+}
+$("#prev-item").addEventListener("click", () => move(-1));
+$("#next-item").addEventListener("click", () => move(1));
 
 const badge = (cls, text, title = gloss(text)) => `<span class="badge ${cls}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
 const prodBadge = (r) => r.error ? badge("bad", "not annotated", r.error)
@@ -889,6 +913,7 @@ async function renderDetail() {
     art.querySelector(`.sec[data-sec="${a.dataset.sec}"]`).scrollIntoView({ behavior: "smooth", block: "start" });
   }));
   bindReceptorHead(art, x, anchor, one ? [selected] : chainsOf(x));
+  showListPos();
   art.querySelectorAll(".chain-part").forEach((p) => {
     const i = +p.dataset.chain;
     bindChain(p, ds[chains.indexOf(i)], i);
@@ -917,7 +942,9 @@ function receptorHead(x, cands, anchor, one = false) {
   return `<section class="card receptor-head">
     <div class="summary-top">
       ${only != null ? `<h2>${name(only)}</h2>
-      <span class="how" title="The chain view shows each chain on its own; the receptor view shows it with its partner">one chain</span>` : `<h2>${esc(x.name)}</h2>
+      <span class="how" title="The chain view shows each chain on its own; the receptor view shows it with its partner">one chain</span>
+      ${other != null ? `<button type="button" class="mini" data-goto="${other}" title="Open the partner chain, in the chain view">→ Partner ${name(other)}</button>` : ""}
+      ${isPair(x) || x.extra.length ? `<button type="button" class="mini" data-show-pair title="Switch to the receptor view: this chain with its partner side by side">Show as pair</button>` : ""}` : `<h2>${esc(x.name)}</h2>
       <span class="how ${cls}" title="${esc(title)}">${isPair(x) ? (x.how === "order" ? "suggested pair" : `paired by ${label === "you" ? "you" : label}`) : "single chain"}</span>
       ${x.flags.map((f) => badge("bad", f, "")).join(" ")}
       <span class="muted">${esc(x.reason)}</span>`}
@@ -963,6 +990,7 @@ function bindReceptorHead(el, x, anchor, scope) {
     setPartner(a, b);
   });
   el.querySelectorAll("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); select(+a.dataset.goto); }));
+  el.querySelector("[data-show-pair]")?.addEventListener("click", () => { view = "receptors"; sort = { key: null, dir: 1 }; select(selected); });
   el.querySelectorAll("[data-status]").forEach((b) => b.addEventListener("click", () => setStatus_(scope, b.dataset.status, false)));
   el.querySelectorAll(".dl-receptor [data-dl]").forEach((b) => b.addEventListener("click", () => download(b.dataset.dl, scope)));
 }
