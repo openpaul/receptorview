@@ -13,19 +13,51 @@ pub fn revcomp(s: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Translate one codon with the standard table. Lowercase and U are fine. IUPAC codes
+/// (N, R, Y, …) give an amino acid when every base they stand for gives the same one, as
+/// in Biopython (GCN → A, TAR → *); otherwise, and for anything else (gaps), X.
 pub fn codon_to_aa(c: &[u8]) -> u8 {
     const AA: &[u8; 64] = b"KNKNTTTTRSRSIIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSS*CWCLFLF";
-    let idx = |b: u8| match b {
-        b'A' => Some(0),
-        b'C' => Some(1),
-        b'G' => Some(2),
-        b'T' | b'U' => Some(3),
-        _ => None,
+    // the bases a letter can be: bit 0 A, 1 C, 2 G, 3 T
+    let bases = |b: u8| -> u8 {
+        match b.to_ascii_uppercase() {
+            b'A' => 1,
+            b'C' => 2,
+            b'G' => 4,
+            b'T' | b'U' => 8,
+            b'R' => 1 | 4,
+            b'Y' => 2 | 8,
+            b'S' => 2 | 4,
+            b'W' => 1 | 8,
+            b'K' => 4 | 8,
+            b'M' => 1 | 2,
+            b'B' => 2 | 4 | 8,
+            b'D' => 1 | 4 | 8,
+            b'H' => 1 | 2 | 8,
+            b'V' => 1 | 2 | 4,
+            b'N' => 15,
+            _ => 0,
+        }
     };
-    match (idx(c[0]), idx(c[1]), idx(c[2])) {
-        (Some(a), Some(b), Some(d)) => AA[a * 16 + b * 4 + d],
-        _ => b'X',
+    let (m0, m1, m2) = (bases(c[0]), bases(c[1]), bases(c[2]));
+    // one base each (the usual case): look it up
+    if m0.count_ones() == 1 && m1.count_ones() == 1 && m2.count_ones() == 1 {
+        let i = |m: u8| m.trailing_zeros() as usize;
+        return AA[i(m0) * 16 + i(m1) * 4 + i(m2)];
     }
+    let mut aa = None;
+    for x in (0..4).filter(|x| m0 >> x & 1 == 1) {
+        for y in (0..4).filter(|y| m1 >> y & 1 == 1) {
+            for z in (0..4).filter(|z| m2 >> z & 1 == 1) {
+                let a = AA[x * 16 + y * 4 + z];
+                if aa.is_some_and(|p| p != a) {
+                    return b'X';
+                }
+                aa = Some(a);
+            }
+        }
+    }
+    aa.unwrap_or(b'X') // None: a letter that is no base
 }
 
 /// Translate from `frame`; the incomplete trailing codon is dropped.

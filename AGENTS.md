@@ -47,6 +47,12 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   (`tests/synthetic.rs`). Check the UI in headless Chromium (Playwright). Chromium's runtime
   libraries can come from a scratch conda-forge environment through `LD_LIBRARY_PATH` and
   `FONTCONFIG_PATH`.
+- **Translation is checked against Biopython:** `tests/translate.rs` runs `seq::translate`
+  over `tests/data/translate_biopython.tsv` (4718 cases: every codon over ACGTU/N and the
+  IUPAC codes, lowercase, random sequences in all frames). `scripts/translate_cases.py`
+  makes it; it needs Biopython, which the project environment doesn't have, so run it from
+  a scratch environment. Ambiguous codons give an amino acid when every reading agrees
+  (GCN → A, TAR → *), as in Biopython; where Biopython writes B/Z/J we write X on purpose.
 - **No North numbering:** immunum doesn't provide it (decision, 2026-12-14).
 
 ## Done
