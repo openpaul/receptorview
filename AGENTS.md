@@ -118,7 +118,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
   ↑/↓ and Home/End while the list has focus, j/k anywhere; the List button at the left of the bar or b hides it like a sidebar,
   remembered in localStorage, and ↑/↓ still move while it is hidden; then the bar shows
-  Previous / Next with the position, `move()` and `showListPos()` in app.js) and a detail pane that scrolls on its own. The input card is the
+  Previous / Next with the position, `move()` and `showListPos()` in app.js; when the selection leaves a filtered list, e.g. marked reviewed under "To review", `listAnchor` keeps its place, so Next goes to the item that took it) and a detail pane that scrolls on its own. The input card is the
   start screen and comes back with the Input button; files drop anywhere. Germline upload
   and About are `<dialog>`s. Tooltips are drawn by `web/tooltip.js` (glossary texts).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,

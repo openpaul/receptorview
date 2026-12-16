@@ -732,31 +732,48 @@ addEventListener("keydown", (e) => {
   move(step);
 });
 
-/** Where the selection is in the list as sorted and filtered: [index, length]; -1 if not in it. */
+/** Where the selection was last seen in the list. When it leaves the list (marked reviewed
+ *  while the list shows only those to review), the item after it has moved into this place:
+ *  Next goes there and Previous to the one before. */
+let listAnchor = -1;
+/** Where the selection is in the list as sorted and filtered: [index, list, chain]; -1 if not in it. */
 function listPos() {
   const list = order.map(chainOfItem);
   // after Clear session (or before anything is annotated) there is no receptor: nothing selected
   const r = view === "chains" ? -1 : receptors.indexOf(receptorOf(selected));
   const cur = view === "chains" ? selected : r < 0 ? undefined : chainOfItem(r);
-  return [list.indexOf(cur), list, cur];
+  const at = list.indexOf(cur);
+  if (at >= 0) listAnchor = at;
+  return [at, list, cur];
+}
+/** The list index a step goes to; null if there is none that way. */
+function stepTarget(step) {
+  const [at, list] = listPos();
+  if (!list.length) return null;
+  if (at >= 0) return Math.max(0, Math.min(list.length - 1, at + step));
+  if (listAnchor < 0) return 0;
+  const k = Math.min(step > 0 ? listAnchor : listAnchor - 1, list.length - 1);
+  return k >= 0 && (step > 0 ? listAnchor < list.length : true) ? k : null;
 }
 /** Select the next (1) or previous (-1) item of the list, as sorted and filtered. */
 function move(step) {
   if (!order.length) return;
-  const [at, list, cur] = listPos();
-  const next = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + step))];
+  const [, list, cur] = listPos();
+  const k = stepTarget(step);
+  const next = k == null ? cur : list[k];
   if (next !== cur) select(next);
   // say where we are (screen readers); also when the move went nowhere, at the ends
   const [p, l] = listPos();
   const x = receptorOf(selected);
-  $("#announce").textContent = `${view === "chains" || !x ? rows[selected].id.split(/\s/)[0] : x.name}, ${p + 1} of ${l.length}${next === cur ? ", end of the list" : ""}`;
+  $("#announce").textContent = `${view === "chains" || !x ? rows[selected].id.split(/\s/)[0] : x.name}, ${p < 0 ? "not in the list" : `${p + 1} of ${l.length}`}${next === cur ? ", end of the list" : ""}`;
 }
 /** The toolbar's previous / next buttons (shown while the list is hidden) and their position. */
 function showListPos() {
   const [at, list] = listPos();
   $("#list-pos").textContent = list.length ? `${at < 0 ? "–" : at + 1} / ${list.length}` : "";
-  $("#prev-item").disabled = at <= 0;
-  $("#next-item").disabled = at < 0 || at >= list.length - 1;
+  const [prev, next] = [stepTarget(-1), stepTarget(1)];
+  $("#prev-item").disabled = prev == null || (at >= 0 && prev === at);
+  $("#next-item").disabled = next == null || (at >= 0 && next === at);
 }
 $("#prev-item").addEventListener("click", () => move(-1));
 $("#next-item").addEventListener("click", () => move(1));
@@ -1055,11 +1072,11 @@ async function curate(fn, ...args) {
 async function setStatus_(chains, st, next) {
   if (!(await curate("set_status", JSON.stringify(chains), st))) return;
   setStatus(`${plural(chains.length, "chain")} ${st === "new" ? "back to review" : st}`);
+  // to the next item: also when this one just left the (filtered) list
   if (next) {
+    const k = stepTarget(1);
     const list = order.map(chainOfItem);
-    const cur = view === "chains" ? selected : chainOfItem(receptors.indexOf(receptorOf(selected)));
-    const at = list.indexOf(cur);
-    if (at >= 0 && at < list.length - 1) select(list[at + 1]);
+    if (k != null && list[k] !== listPos()[2]) select(list[k]);
   }
 }
 
