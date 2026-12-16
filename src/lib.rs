@@ -69,6 +69,12 @@ pub fn add_rows(name: &str, rows_json: &str) -> Result<String, JsError> {
     Ok(json(&session::with(|s| s.add_input(input::rows_to_records(&rows, name)))))
 }
 
+/// How many input records there are (the page shows progress against it).
+#[wasm_bindgen]
+pub fn input_len() -> String {
+    json(&session::with(|s| s.records.len()))
+}
+
 /// The current input as FASTA (shown in the text box after opening files).
 #[wasm_bindgen]
 pub fn input_fasta() -> String {

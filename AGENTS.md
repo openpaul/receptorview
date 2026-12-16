@@ -325,8 +325,12 @@ Older items, still open:
   1.8 s native; was 20 s). Nearly all of it is Smith-Waterman against the 40 V candidates.
   `align::local_many` aligns one query against eight alleles at once in i16 SIMD lanes
   (`src/lanes.rs`: SSE2, WASM simd128 via `.cargo/config.toml`, plain arrays elsewhere,
-  e.g. arm64 Macs) with exactly `local`'s results (test `many_equals_local`). There is no
-  virtualised table yet.
+  e.g. arm64 Macs) with exactly `local`'s results (test `many_equals_local`).
+  `run()` in app.js shows a new input as it is annotated: the first 4 sequences (≈100 ms to
+  the list and first receptor), then chunks of 25 in the background, the list repainted at
+  most every 250 ms; the worker answers clicks between chunks. Annotating the same input
+  again (numbering, germline set, undo) replaces rows in place. There is no virtualised
+  table yet.
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
 - **`post.md`** mentions North (dropped) and doesn't mention SHM, reversion, liabilities or

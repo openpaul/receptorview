@@ -10,6 +10,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const pct = (x, d = 1) => (x == null ? "–" : `${(100 * x).toFixed(d)}%`);
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const CHUNK = 25;
+const FIRST_CHUNK = 4; // small, so the first receptor shows at once
 
 // ---------- worker ----------
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
@@ -33,6 +34,7 @@ let receptors = [];   // chains grouped into receptors (from pairing.rs)
 let selected = 0;     // the selected chain; the detail shows its receptor
 let view = "receptors"; // receptors | chains
 let input = null;     // {text, info}: what the worker holds as input
+let rowsInput = null; // the input text `rows` were annotated from
 let runToken = 0;
 let detailToken = 0;
 let colourBy = localStorage.getItem("receptorview-colour-by") ?? "mut";
@@ -66,23 +68,58 @@ async function run() {
     input = { text: seqEl.value, info };
     partners.clear();
   }
+  const total = await call("input_len");
+  if (token !== runToken) return;
+  // A new input is shown as it is annotated: the list and the first receptor appear after the
+  // first few sequences, and the rest follow in the background (the worker answers clicks
+  // between chunks). Annotating the same input again (numbering, germline set, undo) updates
+  // the rows in place, so the list doesn't empty and refill.
+  const fresh = rows.length !== total || rowsInput !== input.text;
+  if (fresh) {
+    rows = [];
+    receptors = [];
+    rowsInput = input.text;
+  }
   const t0 = performance.now();
-  const out = [];
+  const de = (n) => n.toLocaleString("de-DE");
+  const shownKey = () => JSON.stringify(receptorOf(selected) ?? null);
+  let shown = false; // the list and detail show this run's results
+  let detailKey = "";
+  let painted = 0;
+  let done = 0;
   try {
-    for (let i = 0; ; i += CHUNK) {
-      const msg = swapping ? `${swapping.what}: annotating ${Math.min(i, swapping.total).toLocaleString("de-DE")} of ${swapping.total.toLocaleString("de-DE")}…` : i ? `Annotating ${i}…` : "Annotating…";
+    for (let size = FIRST_CHUNK; done < total; size = CHUNK) {
+      const msg = swapping ? `${swapping.what}: annotating ${de(Math.min(done, swapping.total))} of ${de(swapping.total)}…`
+        : done ? `Annotating ${de(done)} of ${de(total)}…` : "Annotating…";
       setStatus(msg);
       if (swapping) $("#swap-msg").textContent = msg;
-      const part = await call("annotate_range", i, i + CHUNK, scheme());
+      const part = await call("annotate_range", done, done + size, scheme());
       if (token !== runToken) return; // superseded by a newer run
-      out.push(...part);
-      if (part.length < CHUNK) break;
+      rows.splice(done, part.length, ...part);
+      done += part.length;
+      if (part.length < size) break;
+      if (fresh && done < total && performance.now() - painted > (shown ? 250 : 0)) {
+        await refreshReceptors();
+        if (token !== runToken) return;
+        if (!shown) {
+          selected = Math.max(0, Math.min(selected, rows.length - 1));
+          showInput = false;
+          render();
+          shown = true;
+        } else {
+          layout();
+          renderList();
+          if (shownKey() !== detailKey) renderDetail();
+        }
+        detailKey = shownKey();
+        painted = performance.now();
+      }
     }
   } catch (e) {
     setStatus(`Error: ${e.message}`);
     return;
   }
-  rows = out;
+  rows.length = Math.min(rows.length, done);
   await refreshReceptors();
   if (token !== runToken) return;
   selected = Math.max(0, Math.min(selected, rows.length - 1));
@@ -91,7 +128,13 @@ async function run() {
   const failed = rows.filter((r) => r.error).length;
   setStatus(!n ? input.info || "No sequences found"
     : `${input.info ? input.info + " · " : ""}${plural(n, "sequence")}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`);
-  render();
+  if (shown) {
+    // only the list grew; keep the detail (and where it is scrolled) unless its receptor changed
+    layout();
+    showHistory();
+    renderList();
+    if (shownKey() !== detailKey) renderDetail();
+  } else render();
   autosave();
 }
 
