@@ -137,6 +137,55 @@ mod tests {
         assert_eq!(translate(b"AT", 0), "");
     }
 
+    /// The rules; tests/translate.rs checks all codons against Biopython.
+    #[test]
+    fn codons() {
+        // every amino acid and stop codon of the standard table, in table order
+        let all: String = ["A", "C", "G", "T"]
+            .iter()
+            .flat_map(|a| ["A", "C", "G", "T"].iter().flat_map(move |b| ["A", "C", "G", "T"].iter().map(move |c| format!("{a}{b}{c}"))))
+            .map(|c| codon_to_aa(c.as_bytes()) as char)
+            .collect();
+        assert_eq!(all, "KNKNTTTTRSRSIIMIQHQHPPPPRRRRLLLLEDEDAAAAGGGGVVVV*Y*YSSSS*CWCLFLF");
+        // RNA and lowercase
+        assert_eq!(codon_to_aa(b"AUG"), b'M');
+        assert_eq!(codon_to_aa(b"UGA"), b'*');
+        assert_eq!(codon_to_aa(b"atg"), b'M');
+        assert_eq!(codon_to_aa(b"gcn"), b'A');
+        // N or an IUPAC code: an amino acid when every reading agrees
+        assert_eq!(codon_to_aa(b"GCN"), b'A'); // four-fold: Ala whatever the N
+        assert_eq!(codon_to_aa(b"CTN"), b'L');
+        assert_eq!(codon_to_aa(b"TTR"), b'L'); // TTA, TTG
+        assert_eq!(codon_to_aa(b"YTR"), b'L'); // CTA CTG TTA TTG
+        assert_eq!(codon_to_aa(b"MGR"), b'R'); // AGA AGG CGA CGG
+        assert_eq!(codon_to_aa(b"TAR"), b'*'); // both stops
+        assert_eq!(codon_to_aa(b"TRA"), b'*'); // TAA, TGA
+        // ... and X when they don't
+        assert_eq!(codon_to_aa(b"AAN"), b'X'); // K or N
+        assert_eq!(codon_to_aa(b"TAN"), b'X'); // Y or stop
+        assert_eq!(codon_to_aa(b"NGG"), b'X');
+        assert_eq!(codon_to_aa(b"NNN"), b'X');
+        // two-way amino acids: Biopython writes B / Z / J, we keep X
+        assert_eq!(codon_to_aa(b"RAC"), b'X'); // D or N (B)
+        assert_eq!(codon_to_aa(b"SAA"), b'X'); // E or Q (Z)
+        assert_eq!(codon_to_aa(b"MTA"), b'X'); // I or L (J)
+        // not a base at all
+        assert_eq!(codon_to_aa(b"AT-"), b'X');
+        assert_eq!(codon_to_aa(b"---"), b'X');
+        assert_eq!(codon_to_aa(b"ATX"), b'X');
+    }
+
+    #[test]
+    fn translates_ambiguous_and_partial() {
+        assert_eq!(translate(b"ATGGCNTAR", 0), "MA*");
+        assert_eq!(translate(b"atggcc", 0), "MA");
+        // frame past the end, and the trailing partial codon dropped
+        assert_eq!(translate(b"ATG", 3), "");
+        assert_eq!(translate(b"ATG", 5), "");
+        assert_eq!(translate(b"ATGGC", 0), "M");
+        assert_eq!(translate(b"", 0), "");
+    }
+
     #[test]
     fn cleans_and_detects() {
         assert_eq!(clean("acgu ng\n12").0, b"ACGTNG".to_vec());
