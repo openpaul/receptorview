@@ -216,7 +216,9 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   IgBLAST databases from the same germline set (`bench/igblast_db.py`), runs both tools
   (receptorview through `examples/annotate.rs`, one thread) and plots `docs/benchmark.png`
   (`bench/compare.py`). Run it in a scratch pixi env with bioconda `igblast` and
-  `matplotlib`. Result for 0.1: equal accuracy, IgBLAST ~1.6× faster.
+  `matplotlib`. Result for 0.1: equal accuracy, IgBLAST ~1.6× faster; for 0.5.5
+  (SIMD lanes, 2026-12-16): equal accuracy, receptorview ~8× faster (4 s against 33 s).
+  `run.sh`'s timing includes cargo's build; time `examples/annotate.rs` again on its own.
 - **Out-of-frame junctions:** run from the V Cys104 codon to the end of the J Trp/Phe118
   codon in the read (AIRR), taken from the V and J alignments, not from the numbering.
 - **Version:** `version()` in lib.rs returns Cargo.toml's version; the bar and About show

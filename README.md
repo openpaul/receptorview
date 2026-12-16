@@ -39,8 +39,8 @@ which sequences are antibodies and which TCRs; receptorview was not.
 | Productive | 100.0% | 99.9% |
 
 Gene calls count as right when the first allele named belongs to a true gene (alleles
-identical over the simulated part are ties). Both tools are equally accurate here; IgBLAST
-is faster (33 s against 55 s for the 2000 sequences, one thread each). Simulated data
+identical over the simulated part are ties). Both tools are equally accurate here;
+receptorview is faster (4 s against 33 s for the 2000 sequences, one thread each). Simulated data
 are kinder than real reads: no sequencing errors, no indels, no novel alleles. Rerun with
 `bench/run.sh <work dir> [n] [seed]` (needs igblast and matplotlib).
 
