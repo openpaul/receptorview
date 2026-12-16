@@ -333,7 +333,8 @@ Older items, still open:
   replaced in place, the receptor on screen first (also one picked meanwhile), then the list
   from the top. `load_project` keeps the old results when the sequences are the same, so
   undo/redo goes this way too. A card in the bottom right ("Aligning sequences", bar,
-  count; `progress` in app.js) shows when a run takes over 0.5 s; it replaced the germline
+  count, and what started it: "Kabat numbering", "new germline set", "IGK switched off",
+  "undo"; `run(why)` and `progress` in app.js) shows when a run takes over 0.5 s; it replaced the germline
   swap's top bar and greyed-out workspace. There is no virtualised table yet.
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.

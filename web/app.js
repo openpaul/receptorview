@@ -55,7 +55,8 @@ const receptorOf = (i) => receptors.find((x) => x.heavy === i || x.light === i |
 const refreshReceptors = async () => { receptors = await call("receptors"); };
 
 // ---------- annotation ----------
-async function run() {
+/** Annotate the input. `why`: what started it, for the progress card ("Kabat numbering", "undo"…). */
+async function run(why = "") {
   const token = ++runToken;
   const text = seqEl.value.trim();
   if (!text) {
@@ -84,7 +85,7 @@ async function run() {
     rowsInput = input.text;
   }
   const t0 = performance.now();
-  progress.start(token);
+  progress.start(token, why);
   try {
     if (same && annotated === total) {
       if (!(await refreshAll(token, total))) return;
@@ -203,16 +204,18 @@ const progress = (() => {
   const el = $("#progress");
   let owner = 0;
   let timer = 0;
+  let reason = "";
   return {
-    start(token) {
+    start(token, why) {
       owner = token;
+      reason = why;
       clearTimeout(timer);
       el.hidden = true;
       $("#progress-bar").style.width = "0%";
       timer = setTimeout(() => { if (owner === token) el.hidden = false; }, 500);
     },
     update(done, total) {
-      $("#progress-count").textContent = `${de(done)} of ${de(total)}${swapping ? " · new germline set" : ""}`;
+      $("#progress-count").textContent = `${de(done)} of ${de(total)}${reason ? ` · ${reason}` : ""}`;
       $("#progress-bar").style.width = `${total ? (100 * done) / total : 0}%`;
       el.querySelector("[role=progressbar]").setAttribute("aria-valuenow", String(Math.round(total ? (100 * done) / total : 0)));
     },
@@ -226,7 +229,7 @@ const progress = (() => {
 
 const start = () => { selected = 0; run(); };
 $("#run").addEventListener("click", start);
-$("#scheme").addEventListener("change", () => rows.length && run());
+$("#scheme").addEventListener("change", (e) => rows.length && run(`${e.target.selectedOptions[0].textContent} numbering`));
 seqEl.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") start(); });
 seqEl.addEventListener("paste", () => setTimeout(start, 0));
 document.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("click", () => {
@@ -239,7 +242,7 @@ async function loadFiles(files) {
   const proj = files.find((f) => /\.json$/i.test(f.name));
   if (proj) {
     try {
-      await openProject(await proj.text(), `Opened ${proj.name}`);
+      await openProject(await proj.text(), `Opened ${proj.name}`, 0, proj.name);
     } catch (e) {
       setStatus(`${proj.name}: ${e.message}`);
     }
@@ -347,7 +350,7 @@ call("reference_summary").then(async (ref) => {
   const last = await idb("get", "current").catch(() => null);
   if (typeof last?.text === "string") {
     try {
-      await openProject(last.text, "Restored your last session");
+      await openProject(last.text, "Restored your last session", 0, "your last session");
       return;
     } catch (e) {
       setStatus(`Couldn't restore your last session: ${e.message}`);
@@ -398,7 +401,7 @@ async function swapReference(fn, ...args) {
       setTimeout(() => $("#ref-panel").close(), skipped.length ? 6000 : 1500);
     }
     setStatus(note);
-    if (rows.length) await run();
+    if (rows.length) await run("new germline set");
     if (hadRows) setStatus(`Germline set to ${$("#germ-summary").textContent}: ${plural(hadRows, "sequence")} annotated again · alleles you picked by hand were reset${skipped.length ? ` · ${plural(skipped.length, "entry", "entries")} skipped` : ""}`);
     else if (skipped.length) setStatus(`${note} · ${$("#status").textContent}`);
   } catch (e) {
@@ -427,7 +430,7 @@ $("#refs").addEventListener("click", async (e) => {
   showReference(ref);
   localStorage.setItem(LOCI_KEY, JSON.stringify(ref.off));
   setStatus(`${b.dataset.locus} ${on ? "switched on" : "switched off"}${ref.off.length ? ` · off: ${ref.off.join(", ")}` : ""}`);
-  if (rows.length) await run();
+  if (rows.length) await run(`${b.dataset.locus} switched ${on ? "on" : "off"}`);
   autosave();
 });
 $("#ref-version").addEventListener("change", (e) => swapReference("use_version", reference.info.id, e.target.value));
@@ -1420,7 +1423,7 @@ async function travel(dir) {
   const keep = selected;
   try {
     if (text === null) clearSession();
-    else await openProject(text, dir < 0 ? "Undone" : "Redone", keep);
+    else await openProject(text, dir < 0 ? "Undone" : "Redone", keep, dir < 0 ? "undo" : "redo");
     setStatus(dir < 0 ? `Undone · Redo with ${MOD}+Shift+Z` : "Redone");
   } catch (e) {
     setStatus(`Couldn't ${dir < 0 ? "undo" : "redo"}: ${e.message}`);
@@ -1461,7 +1464,7 @@ function clearSession() {
 }
 
 /** Load a project's input, choices and settings, then annotate it. */
-async function openProject(text, how, keep = 0) {
+async function openProject(text, how, keep = 0, why = "") {
   let res = await call("open_project", text);
   if (res.need) {
     await fetchVersion(res);
@@ -1476,7 +1479,7 @@ async function openProject(text, how, keep = 0) {
   seqEl.value = fasta;
   partners.clear();
   selected = keep;
-  await run();
+  await run(why);
 }
 
 const clearClick = () => {
