@@ -24,7 +24,8 @@ pub struct Allele {
     /// Some(true/false) when the source states functionality
     pub functional: Option<bool>,
     pub seq: Vec<u8>,
-    /// Nucleotide index of the anchor codon: J-W/F118 for J genes, V-C104 for V genes
+    /// Nucleotide index of the anchor codon: J-W/F118 for J genes, V-C104 for V genes. From the
+    /// reference's sixth column when it has one, else by motif (`v_anchor`, `j_anchor`).
     pub anchor: Option<usize>,
 }
 
@@ -407,9 +408,12 @@ impl Refs {
                 _ => continue,
             };
             let seq = f[4].as_bytes().to_vec();
+            // the part's own anchor (OGRDB's IMGT delineation, or immunum's numbering of the
+            // germline), else found by motif
+            let given = f.get(5).and_then(|x| x.parse::<usize>().ok()).filter(|&a| a + 3 <= seq.len());
             let anchor = match segment {
-                Segment::V => v_anchor(&seq),
-                Segment::J => j_anchor(&seq),
+                Segment::V => given.or_else(|| v_anchor(&seq)),
+                Segment::J => given.or_else(|| j_anchor(&seq)),
                 Segment::D | Segment::C => None,
             };
             alleles.push(Allele {
@@ -534,6 +538,12 @@ mod tests {
             let p = v.anchor.unwrap();
             assert_eq!(translate(&v.seq[p - 6..p + 6], 0), "YYCC", "{}", v.name);
         }
+        // anchors come from the parts: OGRDB's delineation where the motif finds none
+        // (IGLV4-3*01: no Tyr/Phe before its Cys104, a stop in frame), immunum for the KI TCR set
+        let v = r.alleles.iter().find(|a| a.name == "IGLV4-3*01").unwrap();
+        assert_eq!(v.anchor, Some(273));
+        assert_eq!(v_anchor(&v.seq), None);
+        assert!(r.alleles.iter().filter(|a| a.locus.starts_with("IG") && matches!(a.segment, Segment::V | Segment::J)).all(|a| a.anchor.is_some()));
         // Y-C-C (a Y103C variant): the second; TRBV's Y-L-C: the C
         for (motif, at) in [("YCC", 2), ("YLC", 2)] {
             let v = r.alleles.iter().filter(|a| a.segment == Segment::V).find(|a| {

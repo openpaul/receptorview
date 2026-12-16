@@ -352,7 +352,7 @@ const partLine = (p) => p.source === "OGRDB" ? `OGRDB ${p.set} release ${p.versi
 async function fetchVersion(res) {
   setStatus(`Loading germline version ${res.version}…`);
   const texts = await Promise.all(res.need.map(async ({ file, sha256 }) => {
-    const r = await fetch(`refs/${file}`);
+    const r = await fetch(`refs/${file}`, { cache: "no-cache" }); // a part rewritten in a deploy (sha256 changes)
     if (!r.ok) throw new Error(`${file}: ${r.status}`);
     const text = await r.text();
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
