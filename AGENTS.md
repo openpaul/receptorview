@@ -23,15 +23,16 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 
 ## Conventions
 
-- **Commits:** small and atomic, each building and passing tests. Author
-  `Claude <noreply@anthropic.com>`, set in the repo-local git config. End each message with
-  the Co-Authored-By trailer.
+- **Commits:** small and atomic, each building and passing tests. Agents commit with the
+  author set in the repo-local git config and end each message with a Co-Authored-By
+  trailer.
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
-- **`post.md`** is the user's blog post and wish list. Never edit or commit it.
-- **Shared folder:** the project folder is shared with the user's Mac. From a Linux
-  container, never run `pixi install` or `pixi run` inside the project; that would replace
-  the Mac's `.pixi` environment. Instead:
+- **`post.md`** (not in the repo) is the maintainer's own draft and wish list. Never edit
+  or commit it.
+- **Shared folder:** a checkout may be shared between operating systems (e.g. a macOS host
+  and a Linux container). Then never run `pixi install` or `pixi run` inside the project
+  from the other system; that would replace the host's `.pixi` environment. Instead:
   - copy `pixi.toml` and `pixi.lock` to a scratch directory and `pixi install` there;
   - activate with `eval "$(pixi shell-hook --manifest-path <scratch>/pixi.toml)"`;
   - set `CARGO_TARGET_DIR` to a scratch path.
@@ -41,7 +42,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   `FONTCONFIG_PATH`.
 - **No North numbering:** immunum doesn't provide it (decision, 2026-12-14).
 
-## Done (on `main`, not pushed)
+## Done
 
 - **Input:**
   - Paste text, or drop or open several files: FASTA, CSV/TSV, Excel (calamine in WASM),
@@ -124,7 +125,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 | Trailing adapters / primers / C after J handled and reported | done |
 | Swappable reference sets (human built in; custom FASTA/TSV) | done |
 | In-browser 3D structure (predict, view, select residues, export PDB/PNG) | done |
-| GitHub repo + Pages deployment | todo (ask first) |
+| GitHub repo + Pages deployment | done |
 | Plasmid input: annotate a whole vector, with a plasmid map | idea, a feature of its own (see below) |
 
 ## Design notes
@@ -245,8 +246,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   process-global.
 - **3D:** ImmuneBuilder ONNX models (atom14 output) via onnxruntime-web, single-threaded
   (Pages has no COOP/COEP). Models download on first use and stay in Cache Storage
-  (`receptorview-models-v1`) until the user deletes them from the card (the user's
-  requirement). Trastuzumab Fv vs 1N8Z: 0.47 Å CA RMSD (probably in the training set).
+  (`receptorview-models-v1`) until the user deletes them from the card (a requirement). Trastuzumab Fv vs 1N8Z: 0.47 Å CA RMSD (probably in the training set).
   ImmuneBuilder's glycine atom list repeats "CA" as the CB placeholder; the PDB writer
   skips repeats.
   PDB chains are H/L for antibodies and the locus letter for TCRs (B/A, D/G). Without
@@ -294,24 +294,20 @@ are annotated as they are; trim or colour low-quality bases.
 
 Older items, still open:
 
-1. **Deployment** (ask first): create the GitHub repo, push `main`, set Pages to “GitHub
-   Actions”. Check that CI's `pixi run -e models models` fits in the runner (≈ 180 MB of
-   downloads, PyTorch CPU).
-2. **AIRR completeness:** fill `sequence_alignment`, `germline_alignment` and the
+1. **AIRR completeness:** fill `sequence_alignment`, `germline_alignment` and the
    `v/d/j/c_cigar` columns from `Annotation.alignment`.
-3. **3D follow-ups:** touch/pointer events for the selection strip; fp16/int8 weights;
+2. **3D follow-ups:** touch/pointer events for the selection strip; fp16/int8 weights;
    the 4-model ensemble for per-residue error if size allows; γδ TCR caveat.
-4. **References:** mouse TCR (no community set; Ensembl GRCm39 TR genes would need the
+3. **References:** mouse TCR (no community set; Ensembl GRCm39 TR genes would need the
    leader trimmed); optionally remember an uploaded reference in IndexedDB.
-5. **C genes:** report the C sequence and its translation in the sequences card; use C
+4. **C genes:** report the C sequence and its translation in the sequences card; use C
    to validate the frame past J.
-6. **Smaller items:** a lazily loaded Excel reader to shrink the WASM; a virtualised table
-   for large AIRR files; the unpaired-cysteine flag also fires for germline cysteines.
+5. **Smaller items:** a lazily loaded Excel reader to shrink the WASM; the unpaired-cysteine flag also fires for germline cysteines.
 
 ## Known caveats / open questions
 
-- **KI TCR licence:** the KI TCR site asks non-academic users to contact the authors. Making
-  that data public on Pages is the user's call.
+- **KI TCR licence:** the KI TCR site asks non-academic users to contact the authors. The first-visit notice names the
+  restriction.
 - **AIRR export:** `sequence_alignment`, `germline_alignment` and the CIGAR columns are
   empty.
 - **D calls are weak:** at least 5 matching nt is enough.
@@ -365,6 +361,5 @@ Older items, still open:
   ~6 s (the annotation steps after the gene calls, ~0.1 ms each).
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
-- **`post.md`** mentions North (dropped) and doesn't mention SHM, reversion, liabilities or
-  AIRR export. Immunum's numbering consensus is built from IMGT/GENE-DB germlines, while
-  the gene calls use no IMGT references. The user will update the post.
+- **IMGT and numbering:** immunum's numbering consensus is built from IMGT/GENE-DB
+  germlines, while the gene calls use no IMGT references.
