@@ -127,15 +127,32 @@ pub fn domain(r: &Annotation) -> Option<Vec<Residue>> {
     Some((first.aa_index..=last.aa_index.min(aa.len() - 1)).map(|s| residue(aa[s], num.get(&s).copied(), false, Some(s))).collect())
 }
 
-/// Chains that can pair with `rs[i]`: same receptor kind, the other chain type, modellable.
-fn candidates(rs: &[Annotation], i: usize) -> Vec<usize> {
-    let r = &rs[i];
-    (0..rs.len())
-        .filter(|&j| {
-            let x = &rs[j];
-            j != i && x.error.is_none() && is_tcr(x) == is_tcr(r) && heavy(x) != heavy(r) && domain(x).is_some()
-        })
-        .collect()
+/// Whether `domain(r)` has a domain, without building it (checked for every chain).
+fn has_domain(r: &Annotation) -> bool {
+    r.completed.as_ref().is_some_and(|c| !c.numbering.is_empty() && c.domain_end > c.domain_start) || !r.numbering.is_empty()
+}
+
+/// Whether `rs[j]` can pair with `rs[i]`: same receptor kind, the other chain type, modellable.
+fn can_pair(rs: &[Annotation], i: usize, j: usize) -> bool {
+    let (r, x) = (&rs[i], &rs[j]);
+    j != i && x.error.is_none() && is_tcr(x) == is_tcr(r) && heavy(x) != heavy(r) && has_domain(x)
+}
+
+/// Partners offered in the picker: at most this many, the closest names first.
+const MAX_OFFERED: usize = 200;
+
+/// Chains to offer as partner of `rs[i]`: those whose name shares the longest start with its
+/// own (mAb7_HC → mAb7_LC), then input order; `keep` is always among them.
+fn candidates(rs: &[Annotation], i: usize, keep: Option<usize>) -> Vec<usize> {
+    let mine = crate::export::first_word(&rs[i].id).to_ascii_lowercase();
+    let shared = |j: usize| crate::export::first_word(&rs[j].id).to_ascii_lowercase().chars().zip(mine.chars()).take_while(|(a, b)| a == b).count();
+    let mut c: Vec<(usize, usize)> = (0..rs.len()).filter(|&j| can_pair(rs, i, j)).map(|j| (usize::MAX - shared(j), j)).collect();
+    c.sort_unstable();
+    let mut out: Vec<usize> = c.into_iter().take(MAX_OFFERED).map(|(_, j)| j).collect();
+    if let Some(k) = keep.filter(|k| !out.contains(k)) {
+        out.push(k);
+    }
+    out
 }
 
 pub fn model_label(model: &str) -> &'static str {
@@ -154,11 +171,11 @@ pub fn plan(rs: &[Annotation], i: usize, partner: Partner) -> Option<Plan> {
         return None;
     }
     domain(r)?;
-    let cands = candidates(rs, i);
     let partner = match partner {
         Partner::Auto | Partner::None => None,
-        Partner::Index(j) => cands.contains(&j).then_some(j),
+        Partner::Index(j) => (j < rs.len() && can_pair(rs, i, j)).then_some(j),
     };
+    let cands = candidates(rs, i, partner);
     let mut idx = vec![i];
     idx.extend(partner);
     idx.sort_by_key(|&k| !heavy(&rs[k]));

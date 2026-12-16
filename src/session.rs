@@ -30,8 +30,46 @@ thread_local! {
     static SESSION: RefCell<Session> = RefCell::new(Session { scheme: "imgt".into(), ..Default::default() });
 }
 
+thread_local! {
+    /// The receptors of the session as it is now. Pairing 50 000 chains takes about 0.1 s and
+    /// the page asks for it several times per change (list, detail, partner picker), so it is
+    /// made once per change: `with` (which may change anything) forgets it, `read` keeps it.
+    static RECEPTORS: RefCell<Option<std::rc::Rc<Vec<Receptor>>>> = const { RefCell::new(None) };
+}
+
+/// The page's session, to change. Forgets the kept receptors.
 pub fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
+    RECEPTORS.with_borrow_mut(|r| *r = None);
     SESSION.with(|s| f(&mut s.borrow_mut()))
+}
+
+/// The page's session, to change only what pairing doesn't look at (a chain's status or
+/// note): the kept receptors stay, with their statuses brought up to date.
+pub fn with_same_pairs<T>(f: impl FnOnce(&mut Session) -> T) -> T {
+    SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let out = f(&mut s);
+        RECEPTORS.with_borrow_mut(|r| {
+            if let Some(rec) = r.as_mut() {
+                pairing::set_statuses(&s.results, std::rc::Rc::make_mut(rec).as_mut_slice());
+            }
+        });
+        out
+    })
+}
+
+/// The page's session, only to read.
+pub fn read<T>(f: impl FnOnce(&Session) -> T) -> T {
+    SESSION.with(|s| f(&s.borrow()))
+}
+
+/// The page's session, only to read, with its receptors (made once per change).
+pub fn read_paired<T>(f: impl FnOnce(&Session, &[Receptor]) -> T) -> T {
+    SESSION.with(|s| {
+        let s = s.borrow();
+        let rec = RECEPTORS.with_borrow_mut(|r| r.get_or_insert_with(|| std::rc::Rc::new(s.receptors())).clone());
+        f(&s, &rec)
+    })
 }
 
 impl Session {
@@ -333,28 +371,41 @@ impl Session {
 
     /// Chains that could pair with `i`, for the partner picker.
     pub fn candidates(&self, i: usize) -> Vec<pairing::Candidate> {
-        pairing::candidates(&self.results, &self.receptors(), i)
+        self.candidates_in(&self.receptors(), i)
+    }
+
+    /// `candidates`, with the receptors already made.
+    pub fn candidates_in(&self, receptors: &[Receptor], i: usize) -> Vec<pairing::Candidate> {
+        pairing::candidates(&self.results, receptors, i)
     }
 
     /// The chain paired with `i`, if any.
     pub fn partner_of(&self, i: usize) -> Option<usize> {
-        let r = self.receptors().into_iter().find(|r| r.heavy == Some(i) || r.light == Some(i))?;
-        if r.heavy == Some(i) { r.light } else { r.heavy }
+        partner_in(&self.receptors(), i)
     }
 
     /// `Auto` is the chain's receptor partner.
     fn resolve(&self, i: usize, p: Partner) -> Partner {
+        self.resolve_in(&self.receptors(), i, p)
+    }
+
+    fn resolve_in(&self, receptors: &[Receptor], i: usize, p: Partner) -> Partner {
         match p {
-            Partner::Auto => self.partner_of(i).map_or(Partner::None, Partner::Index),
+            Partner::Auto => partner_in(receptors, i).map_or(Partner::None, Partner::Index),
             p => p,
         }
     }
 
     pub fn detail(&self, i: usize, per: usize, partner: Partner) -> Option<String> {
+        self.detail_in(&self.receptors(), i, per, partner)
+    }
+
+    /// `detail`, with the receptors already made.
+    pub fn detail_in(&self, receptors: &[Receptor], i: usize, per: usize, partner: Partner) -> Option<String> {
         let r = self.results.get(i)?;
         let (loci, name) = view::reference_loci();
         let mut d = view::detail(r, per, &loci, &name);
-        d.structure = structure::plan(&self.results, i, self.resolve(i, partner));
+        d.structure = structure::plan(&self.results, i, self.resolve_in(receptors, i, partner));
         serde_json::to_string(&d).ok()
     }
 
@@ -405,4 +456,10 @@ impl Session {
         let stem = p.chains.iter().map(|c| export::file_stem(&c.name)).collect::<Vec<_>>().join("_");
         Some((format!("{stem}_{}.pdb", p.model?), structure::pdb(&p, atoms, residue_atoms, numbered)))
     }
+}
+
+/// The chain paired with `i` in `receptors`, if any.
+fn partner_in(receptors: &[Receptor], i: usize) -> Option<usize> {
+    let r = receptors.iter().find(|r| r.heavy == Some(i) || r.light == Some(i))?;
+    if r.heavy == Some(i) { r.light } else { r.heavy }
 }

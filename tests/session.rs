@@ -370,3 +370,39 @@ fn new_scheme_reuses_gene_calls_with_the_same_result() {
     assert_eq!(s.results[3].input_type, "aa");
     assert!(s.results[3].v.is_some(), "the protein gets a V call");
 }
+
+/// The page's receptors are made once per change and kept for reads; any change through
+/// `session::with` must make them again (here: a receptor's status follows its chains').
+#[test]
+fn kept_receptors_follow_changes() {
+    session::with(|s| {
+        s.set_input(input::parse_text(&examples()));
+        let n = s.records.len();
+        s.annotate_range(0, n, "imgt");
+    });
+    let status = || session::read_paired(|_, rec| rec.iter().map(|r| serde_json::to_value(r).unwrap()["status"].clone()).collect::<Vec<_>>());
+    assert!(status().iter().all(|st| st == "new"));
+    let before = status();
+    assert_eq!(status(), before, "reads keep them");
+    session::with(|s| s.set_status(&[0, 1, 2], "flagged")).unwrap();
+    assert!(status().iter().all(|st| st == "flagged"), "{:?}", status());
+}
+
+/// A status or note keeps the pairing and brings only the statuses up to date: the same
+/// receptors as pairing everything again.
+#[test]
+fn status_changes_keep_the_pairing() {
+    session::with(|s| {
+        s.set_input(input::parse_text(&examples()));
+        let n = s.records.len();
+        s.annotate_range(0, n, "imgt");
+    });
+    let all = || session::read_paired(|_, rec| serde_json::to_value(rec).unwrap());
+    all();
+    session::with_same_pairs(|s| s.set_status(&[1], "flagged")).unwrap();
+    session::with_same_pairs(|s| s.set_note(0, "odd CDR3")).unwrap();
+    let kept = all();
+    let fresh = session::read(|s| serde_json::to_value(s.receptors()).unwrap());
+    assert_eq!(kept, fresh);
+    assert!(kept.as_array().unwrap().iter().any(|r| r["status"] != "new"), "{kept}");
+}

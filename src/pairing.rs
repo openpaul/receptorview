@@ -307,12 +307,18 @@ pub fn receptors(rs: &[Annotation], manual: &Manual) -> Vec<Receptor> {
             r.cell_id = Some(r.name.replace(char::is_whitespace, "").replace('+', "_"));
         }
     }
-    for r in &mut out {
-        let all: Vec<_> = r.chains().into_iter().map(|k| rs[k].curation.status).collect();
-        r.status = crate::curation::Status::combine(&all).as_str();
-    }
+    set_statuses(rs, &mut out);
     out.sort_by_key(|r| r.first());
     out
+}
+
+/// Each receptor's curation status, from its chains' (the only part of a receptor that a
+/// status or note change can change).
+pub fn set_statuses(rs: &[Annotation], receptors: &mut [Receptor]) {
+    for r in receptors {
+        let all: Vec<_> = r.chains().filter(|&k| k < rs.len()).map(|k| rs[k].curation.status).collect();
+        r.status = crate::curation::Status::combine(&all).as_str();
+    }
 }
 
 /// A chain that could be paired with another: for the partner picker.
@@ -332,7 +338,14 @@ pub fn candidates(rs: &[Annotation], receptors: &[Receptor], i: usize) -> Vec<Ca
     let Some(me) = rs.get(i) else { return vec![] };
     let mine = first_word(&me.id).to_ascii_lowercase();
     let shared = |j: usize| first_word(&rs[j].id).to_ascii_lowercase().chars().zip(mine.chars()).take_while(|(a, b)| a == b).count();
-    let paired_in = |j: usize| receptors.iter().find(|r| r.chains().any(|k| k == j) && r.heavy.is_some() && r.light.is_some()).map(|r| r.name.clone());
+    // the receptor (with both chains) each chain is in, looked up once for all chains
+    let mut pair_of: Vec<Option<&str>> = vec![None; rs.len()];
+    for r in receptors.iter().filter(|r| r.heavy.is_some() && r.light.is_some()) {
+        for k in r.chains().filter(|&k| k < rs.len()) {
+            pair_of[k].get_or_insert(r.name.as_str());
+        }
+    }
+    let paired_in = |j: usize| pair_of[j].map(str::to_string);
     let mut c: Vec<(bool, usize, usize)> = (0..rs.len()).filter(|&j| j != i && compatible(me, &rs[j])).map(|j| (paired_in(j).is_some(), usize::MAX - shared(j), j)).collect();
     c.sort();
     c.into_iter()

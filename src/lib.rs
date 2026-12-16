@@ -45,7 +45,7 @@ fn missing() -> JsError {
 #[wasm_bindgen]
 pub fn load_text(text: &str) -> String {
     let info = session::with(|s| s.set_input(input::parse_text(text)));
-    json(&serde_json::json!({ "n": session::with(|s| s.records.len()), "info": info }))
+    json(&serde_json::json!({ "n": session::read(|s| s.records.len()), "info": info }))
 }
 
 /// Start a new input from files (then `add_file` / `add_rows` for each).
@@ -72,19 +72,19 @@ pub fn add_rows(name: &str, rows_json: &str) -> Result<String, JsError> {
 /// How many input records there are (the page shows progress against it).
 #[wasm_bindgen]
 pub fn input_len() -> String {
-    json(&session::with(|s| s.records.len()))
+    session::read(|s| json(&s.records.len()))
 }
 
 /// How many records are annotated (all of them, or the first ones while a new input is annotated).
 #[wasm_bindgen]
 pub fn annotated_len() -> String {
-    json(&session::with(|s| s.results.len()))
+    session::read(|s| json(&s.results.len()))
 }
 
 /// The current input as FASTA (shown in the text box after opening files).
 #[wasm_bindgen]
 pub fn input_fasta() -> String {
-    json(&session::with(|s| s.input_fasta()))
+    json(&session::read(|s| s.input_fasta()))
 }
 
 // ---------- annotation ----------
@@ -126,16 +126,27 @@ fn curate<T: serde::Serialize>(when: &str, f: impl FnOnce(&mut session::Session)
     .map_err(|e| JsError::new(&e))
 }
 
+/// `curate` for a status or note: pairing doesn't change, so the receptors are kept (the page
+/// asks for the changed ones with `receptors_of`).
+fn curate_same_pairs<T: serde::Serialize>(when: &str, f: impl FnOnce(&mut session::Session) -> Result<T, String>) -> Result<String, JsError> {
+    session::with_same_pairs(|s| {
+        s.now = when.into();
+        f(s)
+    })
+    .map(|r| json(&r))
+    .map_err(|e| JsError::new(&e))
+}
+
 /// Status (new, flagged, edited, reviewed, excluded) of chains (a JSON array of indices). Returns their rows.
 #[wasm_bindgen]
 pub fn set_status(chains: &str, status: &str, when: &str) -> Result<String, JsError> {
     let chains: Vec<usize> = serde_json::from_str(chains).map_err(|e| JsError::new(&e.to_string()))?;
-    curate(when, |s| s.set_status(&chains, status))
+    curate_same_pairs(when, |s| s.set_status(&chains, status))
 }
 
 #[wasm_bindgen]
 pub fn set_note(i: usize, note: &str, when: &str) -> Result<String, JsError> {
-    curate(when, |s| s.set_note(i, note))
+    curate_same_pairs(when, |s| s.set_note(i, note))
 }
 
 /// Correct `field` (locus, productive: T/F) of chain `i`; empty `value` takes it back.
@@ -165,19 +176,27 @@ pub fn set_ends(i: usize, ends: &str, when: &str) -> Result<String, JsError> {
 /// The change log, newest last.
 #[wasm_bindgen]
 pub fn change_log() -> String {
-    json(&session::with(|s| s.log.clone()))
+    json(&session::read(|s| s.log.clone()))
 }
 
 /// What was changed by hand so far, as phrases; `[]` when nothing.
 #[wasm_bindgen]
 pub fn changes() -> String {
-    json(&session::with(|s| s.changes()))
+    json(&session::read(|s| s.changes()))
 }
 
 /// Chains grouped into receptors (heavy + light, β + α), with how each pair was found.
 #[wasm_bindgen]
 pub fn receptors() -> String {
-    json(&session::with(|s| s.receptors()))
+    session::read_paired(|_, rec| json(&rec))
+}
+
+/// The receptors holding any of `chains` (a JSON array of indices): after a status or note,
+/// instead of all receptors again.
+#[wasm_bindgen]
+pub fn receptors_of(chains: &str) -> Result<String, JsError> {
+    let chains: Vec<usize> = serde_json::from_str(chains).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(session::read_paired(|_, rec| json(&rec.iter().filter(|r| r.chains().any(|k| chains.contains(&k))).collect::<Vec<_>>())))
 }
 
 /// Pair chain `i` with `j` (-1: keep `i` alone, -2: back to the automatic pairing). Returns the receptors.
@@ -193,14 +212,14 @@ pub fn set_partner(i: usize, j: i32, when: &str) -> Result<String, JsError> {
 /// Chains that could pair with `i`: unpaired first.
 #[wasm_bindgen]
 pub fn partner_candidates(i: usize) -> String {
-    json(&session::with(|s| s.candidates(i)))
+    session::read_paired(|s, rec| json(&s.candidates_in(rec, i)))
 }
 
 /// Everything shown for sequence `i`; `per`: alignment columns per block; `partner`: the 3D
 /// partner chain (-1 automatic, -2 none).
 #[wasm_bindgen]
 pub fn detail(i: usize, per: usize, partner_index: i32) -> Result<String, JsError> {
-    session::with(|s| s.detail(i, per, partner(partner_index))).ok_or_else(missing)
+    session::read_paired(|s, rec| s.detail_in(rec, i, per, partner(partner_index))).ok_or_else(missing)
 }
 
 /// A download: `kind` airr, curated (AIRR without excluded chains), log (changes), completed
@@ -209,7 +228,7 @@ pub fn detail(i: usize, per: usize, partner_index: i32) -> Result<String, JsErro
 pub fn download(kind: &str, chains: &str) -> Result<String, JsError> {
     let chains: Vec<usize> = serde_json::from_str(chains).map_err(|e| JsError::new(&e.to_string()))?;
     let only = (!chains.is_empty()).then_some(chains.as_slice());
-    let (name, text) = session::with(|s| s.export(kind, only)).ok_or_else(missing)?;
+    let (name, text) = session::read(|s| s.export(kind, only)).ok_or_else(missing)?;
     Ok(json(&serde_json::json!({ "name": name, "text": text })))
 }
 
@@ -217,7 +236,7 @@ pub fn download(kind: &str, chains: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn pdb(i: usize, partner_index: i32, atoms: &[f32], residue_atoms_json: &str, numbered: bool) -> Result<String, JsError> {
     let ra = serde_json::from_str(residue_atoms_json).map_err(|e| JsError::new(&e.to_string()))?;
-    let (name, text) = session::with(|s| s.pdb(i, partner(partner_index), atoms, &ra, numbered)).ok_or_else(missing)?;
+    let (name, text) = session::read(|s| s.pdb(i, partner(partner_index), atoms, &ra, numbered)).ok_or_else(missing)?;
     Ok(json(&serde_json::json!({ "name": name, "text": text })))
 }
 
@@ -226,7 +245,7 @@ pub fn pdb(i: usize, partner_index: i32, atoms: &[f32], residue_atoms_json: &str
 /// The current work as a project (JSON); `saved`: the time to note in it.
 #[wasm_bindgen]
 pub fn project(saved: &str) -> String {
-    json(&session::with(|s| s.to_project(saved)))
+    json(&session::read(|s| s.to_project(saved)))
 }
 
 /// Open a project file. Returns `{n, info, scheme, reference}` (the germline set's summary);
@@ -238,7 +257,7 @@ pub fn open_project(text: &str) -> Result<String, JsError> {
         project::Opened::Done(info) => info,
         project::Opened::Need { id, version } => return need(&id, &version),
     };
-    let (n, scheme) = session::with(|s| (s.records.len(), s.scheme.clone()));
+    let (n, scheme) = session::read(|s| (s.records.len(), s.scheme.clone()));
     let reference: serde_json::Value = serde_json::from_str(&reference_summary()).unwrap_or_default();
     Ok(json(&serde_json::json!({ "n": n, "info": info, "scheme": scheme, "reference": reference })))
 }
