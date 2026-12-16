@@ -8,6 +8,7 @@ pub mod annotate;
 pub mod export;
 pub mod formats;
 pub mod input;
+pub mod lanes;
 pub mod pairing;
 pub mod project;
 pub mod curation;

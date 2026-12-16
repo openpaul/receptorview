@@ -1,7 +1,7 @@
 //! Gene assignment: align the query against candidate alleles and pick the best (or chosen) one.
 
 use super::{Alternative, GeneHit};
-use crate::align::{local, Aln, AA, NT};
+use crate::align::{local_many, Aln, AA, NT};
 use crate::refs::{refs, Allele, Segment};
 
 const V_CANDIDATES: usize = 40;
@@ -27,9 +27,12 @@ pub(super) type Scored = (Aln, usize, &'static Allele);
 
 /// Align `q` against every candidate; best first.
 pub(super) fn score_all(q: &[u8], cands: impl Iterator<Item = (usize, &'static Allele)>, scoring: &crate::align::Scoring, trim: Trim) -> Vec<Scored> {
-    let mut hits: Vec<Scored> = cands
-        .map(|(i, a)| {
-            let mut aln = local(q, &a.seq, scoring);
+    let cands: Vec<(usize, &'static Allele)> = cands.collect();
+    let targets: Vec<&[u8]> = cands.iter().map(|(_, a)| a.seq.as_slice()).collect();
+    let mut hits: Vec<Scored> = local_many(q, &targets, scoring)
+        .into_iter()
+        .zip(cands)
+        .map(|(mut aln, (i, a))| {
             match trim {
                 Trim::End => aln.trim_end(q, &a.seq, TRIM_RUN),
                 Trim::Start => aln.trim_start(q, &a.seq, TRIM_RUN),
@@ -92,14 +95,15 @@ const MIN_J_AA_SCORE: i32 = 35;
 /// (of `locus`, if given). Coordinates are in residues.
 pub(super) fn assign_aa(q: &[u8], seg: Segment, locus: Option<&str>, forced: Option<&str>) -> Option<GeneHit> {
     let r = refs();
-    let mut hits: Vec<Scored> = r
+    let cands: Vec<(usize, &'static Allele)> = r
         .alleles
         .iter()
         .enumerate()
         .filter(|(_, a)| a.segment == seg && locus.is_none_or(|l| a.locus == l) && (seg != Segment::J || a.anchor.is_some()))
         .filter(|(_, a)| forced.is_some() || crate::refs::locus_on(&a.locus))
-        .map(|(i, a)| (local(q, r.translated(i), &AA), i, a))
         .collect();
+    let targets: Vec<&[u8]> = cands.iter().map(|&(i, _)| r.translated(i)).collect();
+    let mut hits: Vec<Scored> = local_many(q, &targets, &AA).into_iter().zip(cands).map(|(aln, (i, a))| (aln, i, a)).collect();
     hits.sort_by(|a, b| b.0.score.cmp(&a.0.score).then(a.1.cmp(&b.1)));
     let min = if seg == Segment::V { MIN_V_AA_SCORE } else { MIN_J_AA_SCORE };
     pick_with(q, &hits, forced, |i, _| r.translated(i)).filter(|h| forced.is_some() || h.score >= min)

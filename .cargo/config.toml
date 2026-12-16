@@ -1,0 +1,4 @@
+# The alignment runs eight germline alleles side by side in SIMD lanes (src/lanes.rs).
+# Every current browser supports WASM simd128.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

@@ -321,8 +321,12 @@ Older items, still open:
 - **Unpaired-cysteine flag:** also fires for germline cysteines (e.g. TRBV20-1 Cys13).
 - **Bundle size:** the WASM grew to 1.9 MB with calamine. It could be split so the Excel
   reader loads lazily.
-- **Speed:** about 14 ms per sequence. Large AIRR files are chunked with progress, but there
-  is no streaming or virtualised table yet.
+- **Speed:** about 3 ms per sequence in the browser (900 simulated sequences: 2.8 s in WASM,
+  1.8 s native; was 20 s). Nearly all of it is Smith-Waterman against the 40 V candidates.
+  `align::local_many` aligns one query against eight alleles at once in i16 SIMD lanes
+  (`src/lanes.rs`: SSE2, WASM simd128 via `.cargo/config.toml`, plain arrays elsewhere,
+  e.g. arm64 Macs) with exactly `local`'s results (test `many_equals_local`). There is no
+  virtualised table yet.
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
 - **`post.md`** mentions North (dropped) and doesn't mention SHM, reversion, liabilities or

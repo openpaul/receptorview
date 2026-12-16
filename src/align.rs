@@ -123,65 +123,100 @@ const FROM_F: u8 = 3;
 const E_OPEN: u8 = 4;
 const F_OPEN: u8 = 8;
 
+thread_local! {
+    /// The traceback table, kept between calls: a V alignment needs about 120 kB and runs 40
+    /// times per sequence.
+    static TB: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub fn local(q: &[u8], t: &[u8], s: &Scoring) -> Aln {
+    TB.with_borrow_mut(|tb| local_with(q, t, s, tb))
+}
+
+fn local_with(q: &[u8], t: &[u8], s: &Scoring, tb: &mut Vec<u8>) -> Aln {
     let (n, m) = (q.len(), t.len());
     let w = m + 1;
     let neg = i32::MIN / 4;
-    let mut h_prev = vec![0i32; w];
-    let mut h_cur = vec![0i32; w];
-    let mut f_col = vec![neg; w]; // F per column, carried across rows
-    let mut tb = vec![0u8; (n + 1) * w];
+    // One H row, updated in place: before cell j is written it still holds the previous row's
+    // value. F is carried per column across rows.
+    let mut h_row = vec![0i32; w];
+    let mut f_col = vec![neg; w];
+    tb.clear();
+    tb.resize((n + 1) * w, 0);
     let (mut best, mut bi, mut bj) = (0, 0, 0);
+    let (go, ge, mat, mis) = (s.gap_open, s.gap_extend, s.matched, s.mismatch);
 
     for i in 1..=n {
+        // N never matches: compare against a letter no germline holds
+        let qi = match q[i - 1] {
+            b'N' => 0,
+            c => c,
+        };
+        let row = &mut tb[i * w + 1..(i + 1) * w];
         let mut e = neg;
-        h_cur[0] = 0;
-        for j in 1..=m {
+        let mut h_left = 0; // H[i][j-1]
+        let mut h_diag = 0; // H[i-1][j-1]
+        let mut row_best = 0;
+        let mut row_bj = 0;
+        for (j, (((&tj, h), f), cell)) in t.iter().zip(&mut h_row[1..]).zip(&mut f_col[1..]).zip(row.iter_mut()).enumerate() {
+            let h_up = *h; // H[i-1][j]
             let mut flags = 0u8;
             // E: gap in query (consume target)
-            let e_open = h_cur[j - 1] - s.gap_open;
-            let e_ext = e - s.gap_extend;
-            e = if e_open >= e_ext {
+            let e_open = h_left - go;
+            let e_ext = e - ge;
+            if e_open >= e_ext {
                 flags |= E_OPEN;
-                e_open
+                e = e_open;
             } else {
-                e_ext
-            };
+                e = e_ext;
+            }
             // F: gap in target (consume query)
-            let f_open = h_prev[j] - s.gap_open;
-            let f_ext = f_col[j] - s.gap_extend;
-            f_col[j] = if f_open >= f_ext {
+            let f_open = h_up - go;
+            let f_ext = *f - ge;
+            let fv = if f_open >= f_ext {
                 flags |= F_OPEN;
                 f_open
             } else {
                 f_ext
             };
-            let sub = if q[i - 1] == t[j - 1] && q[i - 1] != b'N' { s.matched } else { s.mismatch };
-            let d = h_prev[j - 1] + sub;
-            let (mut h, mut dir) = (0, STOP);
-            if d > h {
-                h = d;
+            *f = fv;
+            let d = h_diag + if qi == tj { mat } else { mis };
+            // ties prefer the diagonal, then E, then F (strict comparisons, in this order)
+            let (mut hv, mut dir) = (0, STOP);
+            if d > hv {
+                hv = d;
                 dir = DIAG;
             }
-            if e > h {
-                h = e;
+            if e > hv {
+                hv = e;
                 dir = FROM_E;
             }
-            if f_col[j] > h {
-                h = f_col[j];
+            if fv > hv {
+                hv = fv;
                 dir = FROM_F;
             }
-            h_cur[j] = h;
-            tb[i * w + j] = dir | flags;
-            if h > best {
-                best = h;
-                bi = i;
-                bj = j;
+            *h = hv;
+            *cell = dir | flags;
+            if hv > row_best {
+                row_best = hv;
+                row_bj = j + 1;
             }
+            h_diag = h_up;
+            h_left = hv;
         }
-        std::mem::swap(&mut h_prev, &mut h_cur);
+        // the first cell of the earliest row wins ties, as a cell-by-cell scan would
+        if row_best > best {
+            best = row_best;
+            bi = i;
+            bj = row_bj;
+        }
     }
 
+    traceback(best, bi, bj, |i, j| tb[i * w + j])
+}
+
+/// Follow the traceback flags back from the best cell (`bi`, `bj`).
+fn traceback(best: i32, bi: usize, bj: usize, cell_at: impl Fn(usize, usize) -> u8) -> Aln {
     let mut ops = Vec::new();
     let (mut i, mut j) = (bi, bj);
     #[derive(PartialEq)]
@@ -192,7 +227,7 @@ pub fn local(q: &[u8], t: &[u8], s: &Scoring) -> Aln {
     }
     let mut st = St::H;
     while i > 0 || j > 0 {
-        let cell = tb[i * w + j];
+        let cell = cell_at(i, j);
         match st {
             St::H => match cell & 3 {
                 DIAG => {
@@ -222,6 +257,115 @@ pub fn local(q: &[u8], t: &[u8], s: &Scoring) -> Aln {
     }
     ops.reverse();
     Aln { score: best, q_start: i, q_end: bi, t_start: j, t_end: bj, ops }
+}
+
+/// Lanes of [`local_many`]: one query against this many targets at once.
+const LANES: usize = 8;
+/// Padding after a shorter target: matches no query letter (and not the 0 that stands for N).
+const PAD: u8 = 0xFF;
+
+thread_local! {
+    static TB_LANES: std::cell::RefCell<Vec<[u8; LANES]>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// [`local`] of `q` against each target, the same results in the same order. Runs
+/// [`LANES`] targets side by side, which the compiler turns into SIMD (SSE2 natively,
+/// simd128 in WASM). A shorter target is padded with letters that match nothing: padded
+/// cells always score below an earlier real cell, so they never become the best cell and
+/// never change a real one (cells depend only on cells above and to the left).
+pub fn local_many(q: &[u8], ts: &[&[u8]], s: &Scoring) -> Vec<Aln> {
+    let mut out = Vec::with_capacity(ts.len());
+    for group in ts.chunks(LANES) {
+        let longest = group.iter().map(|t| t.len()).max().unwrap_or(0);
+        // i16 scores and column indices must not overflow
+        let fits = (q.len().min(longest) as i64) * (s.matched.max(0) as i64) < 30_000
+            && longest < 30_000
+            && s.gap_open.max(s.gap_extend).max(-s.mismatch) < 2_000;
+        if group.len() < 2 || !fits {
+            out.extend(group.iter().map(|t| local(q, t, s)));
+        } else {
+            TB_LANES.with_borrow_mut(|tb| out.extend(local_lanes(q, group, s, tb)));
+        }
+    }
+    out
+}
+
+fn local_lanes(q: &[u8], ts: &[&[u8]], s: &Scoring, tb: &mut Vec<[u8; LANES]>) -> Vec<Aln> {
+    use crate::lanes::I16x8 as V;
+    const NEG: i16 = -12_000;
+    let n = q.len();
+    let m = ts.iter().map(|t| t.len()).max().unwrap_or(0);
+    let w = m + 1;
+    // the targets column by column, one lane each
+    let profile: Vec<V> = (0..m)
+        .map(|j| V::from_bytes(std::array::from_fn(|l| ts.get(l).and_then(|t| t.get(j)).copied().unwrap_or(PAD))))
+        .collect();
+    let (go, ge) = (V::splat(s.gap_open as i16), V::splat(s.gap_extend as i16));
+    let (mat, mis) = (V::splat(s.matched as i16), V::splat(s.mismatch as i16));
+    let (zero, diag, from_e, from_f) = (V::splat(0), V::splat(DIAG as i16), V::splat(FROM_E as i16), V::splat(FROM_F as i16));
+    let (e_flag, f_flag) = (V::splat(E_OPEN as i16), V::splat(F_OPEN as i16));
+    let mut h_row = vec![zero; w];
+    let mut f_col = vec![V::splat(NEG); w];
+    tb.clear();
+    tb.resize((n + 1) * w, [0; LANES]);
+    let mut best = [0i16; LANES];
+    let mut bi = [0usize; LANES];
+    let mut bj = [0i16; LANES];
+
+    for i in 1..=n {
+        // N never matches (no germline letter is 0)
+        let qi = V::splat(match q[i - 1] {
+            b'N' => 0,
+            c => c as i16,
+        });
+        let row = &mut tb[i * w + 1..(i + 1) * w];
+        let mut e = V::splat(NEG);
+        let mut h_left = zero;
+        let mut h_diag = zero;
+        let mut row_best = zero;
+        let mut row_bj = zero;
+        let mut col = zero;
+        let one = V::splat(1);
+        // same recurrences and tie-breaking as `local_with`, written with masks
+        for (((&tj, h), f), cell) in profile.iter().zip(&mut h_row[1..]).zip(&mut f_col[1..]).zip(row.iter_mut()) {
+            col = col.add(one);
+            let h_up = *h;
+            let e_open = h_left.sub(go);
+            let e_ext = e.sub(ge);
+            let e_opened = e_ext.gt(e_open).eq(zero); // e_open >= e_ext
+            e = e_open.max(e_ext);
+            let f_open = h_up.sub(go);
+            let f_ext = f.sub(ge);
+            let f_opened = f_ext.gt(f_open).eq(zero);
+            let fv = f_open.max(f_ext);
+            *f = fv;
+            let d = h_diag.add(V::select(qi.eq(tj), mat, mis));
+            let d_pos = d.gt(zero);
+            let hd = d.max(zero);
+            let e_wins = e.gt(hd);
+            let he = e.max(hd);
+            let f_wins = fv.gt(he);
+            let hv = fv.max(he);
+            let dir = V::select(f_wins, from_f, V::select(e_wins, from_e, d_pos.and(diag)));
+            *cell = dir.or(e_opened.and(e_flag)).or(f_opened.and(f_flag)).to_bytes();
+            *h = hv;
+            let better = hv.gt(row_best);
+            row_best = hv.max(row_best);
+            row_bj = V::select(better, col, row_bj);
+            h_diag = h_up;
+            h_left = hv;
+        }
+        let (rb, rj) = (row_best.to_array(), row_bj.to_array());
+        for l in 0..LANES {
+            if rb[l] > best[l] {
+                best[l] = rb[l];
+                bi[l] = i;
+                bj[l] = rj[l];
+            }
+        }
+    }
+    let tb = &*tb;
+    (0..ts.len()).map(|l| traceback(best[l] as i32, bi[l], bj[l] as usize, |i, j| tb[i * w + j][l])).collect()
 }
 
 #[cfg(test)]
@@ -258,6 +402,46 @@ mod tests {
         let mut b = local(q2, t2, &NT);
         b.trim_start(q2, t2, 4);
         assert_eq!((b.q_start, b.t_start), (2, 2));
+    }
+
+    /// The SIMD lanes must give exactly what `local` gives, target by target: scores,
+    /// coordinates and every op (ties included), whatever the lengths.
+    #[test]
+    fn many_equals_local() {
+        let mut x = 12345u64;
+        let mut rnd = |k: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % k
+        };
+        for round in 0..40 {
+            let base: Vec<u8> = (0..300).map(|_| b"ACGT"[rnd(4) as usize]).collect();
+            // targets: mutated pieces of `base` of uneven lengths, with an indel now and then
+            let ts: Vec<Vec<u8>> = (0..(3 + round % 11))
+                .map(|_| {
+                    let from = rnd(40) as usize;
+                    let to = 150 + rnd(150) as usize;
+                    let mut t: Vec<u8> = base[from..to.max(from + 1)].iter().map(|&c| if rnd(8) == 0 { b"ACGT"[rnd(4) as usize] } else { c }).collect();
+                    if rnd(2) == 0 {
+                        let at = rnd(t.len() as u64) as usize;
+                        t.drain(at..(at + 1 + rnd(5) as usize).min(t.len()));
+                    }
+                    t
+                })
+                .collect();
+            let mut q: Vec<u8> = base.iter().map(|&c| if rnd(10) == 0 { b"ACGTN"[rnd(5) as usize] } else { c }).collect();
+            q.truncate(100 + rnd(200) as usize);
+            let refs: Vec<&[u8]> = ts.iter().map(|t| t.as_slice()).collect();
+            for s in [&NT, &AA, &NT_UNGAPPED] {
+                let many = local_many(&q, &refs, s);
+                for (t, m) in ts.iter().zip(&many) {
+                    let one = local(&q, t, s);
+                    assert_eq!((one.score, one.q_start, one.q_end, one.t_start, one.t_end), (m.score, m.q_start, m.q_end, m.t_start, m.t_end));
+                    assert_eq!(one.ops, m.ops);
+                }
+            }
+        }
     }
 
     #[test]
