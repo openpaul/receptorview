@@ -345,3 +345,27 @@ fn refresh_in_any_order_matches_a_full_run() {
     empty.set_input(input::parse_text(&examples()));
     assert!(empty.refresh(&[0], "imgt")[0].is_none());
 }
+
+/// A new numbering scheme reuses the gene calls (the alignments) and numbers again: the
+/// result must be what annotating from scratch with that scheme gives, for nucleotide and
+/// protein input. (Loci and germline sets are checked in tests/reference.rs.)
+#[test]
+fn new_scheme_reuses_gene_calls_with_the_same_result() {
+    let all = |s: &Session| serde_json::to_value(&s.results).unwrap();
+    let nt = annotated(&examples());
+    let protein = nt.results[0].aa.trim_end_matches('*').to_string();
+    let text = format!("{}>prot\n{protein}\n", examples());
+    receptorview::annotate::forget_gene_calls();
+    let mut s = annotated(&text);
+    let n = s.records.len();
+    for scheme in ["kabat", "chothia", "imgt"] {
+        s.refresh(&(0..n).collect::<Vec<_>>(), scheme);
+        receptorview::annotate::forget_gene_calls();
+        let mut fresh = Session { scheme: scheme.into(), ..Default::default() };
+        fresh.set_input(input::parse_text(&text));
+        fresh.annotate_range(0, n, scheme);
+        assert_eq!(all(&s), all(&fresh), "{scheme}");
+    }
+    assert_eq!(s.results[3].input_type, "aa");
+    assert!(s.results[3].v.is_some(), "the protein gets a V call");
+}

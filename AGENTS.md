@@ -326,6 +326,13 @@ Older items, still open:
   `align::local_many` aligns one query against eight alleles at once in i16 SIMD lanes
   (`src/lanes.rs`: SSE2, WASM simd128 via `.cargo/config.toml`, plain arrays elsewhere,
   e.g. arm64 Macs) with exactly `local`'s results (test `many_equals_local`).
+  Gene calls (orientation, V/D/J/C hits; protein V/J) are kept per sequence in
+  `annotate/calls.rs`, keyed by the germline set's address (sets are never freed), the loci
+  switched off, the sequence and the hand-picked alleles. Everything after them (numbering,
+  mutations, completion …) is recomputed, so a new numbering scheme renumbers 900 sequences
+  in about 0.35 s in WASM instead of aligning again (test
+  `new_scheme_reuses_gene_calls_with_the_same_result`). At most 20 000 are kept, then the
+  cache starts again.
   `run()` in app.js shows a new input as it is annotated: the first 4 sequences (≈100 ms to
   the list and first receptor), then chunks of 25 in the background, the list repainted at
   most every 250 ms; the worker answers clicks between chunks. Annotating the same input

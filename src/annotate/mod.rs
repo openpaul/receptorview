@@ -1,15 +1,16 @@
 //! The annotation pipeline: orientation, V(D)J assignment, alignment, numbering, mutations.
 
 mod assign;
+mod calls;
+pub use calls::forget as forget_gene_calls;
 mod complete;
 mod mutations;
 mod numbering;
 
-use crate::align::{Aln, NT, NT_UNGAPPED};
+use crate::align::Aln;
 use crate::props::{Liability, Properties};
-use crate::refs::{refs, Segment};
-use crate::seq::{clean, revcomp, translate, Kind};
-use assign::{assign_aa, assign_v, offset_hit, pick, score_all, Trim};
+use crate::refs::refs;
+use crate::seq::{clean, translate, Kind};
 use complete::{complete, isotype};
 use numbering::{chain_of, finish_numbering, ALL_CHAINS};
 use immunum::{Chain, Scheme};
@@ -357,12 +358,8 @@ fn annotate_protein(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Over
     out.aa = String::from_utf8_lossy(&seq).into_owned();
     out.sequence = out.aa.clone();
     let r = refs();
-    let v = assign_aa(&seq, Segment::V, None, ov.v.as_deref());
+    let (v, j) = calls::aa(&seq, ov);
     let locus = v.as_ref().map(|v| r.alleles[v.allele].locus.clone());
-    let j = v.as_ref().and_then(|v| {
-        let from = v.q_end.saturating_sub(5);
-        assign_aa(&seq[from..], Segment::J, locus.as_deref(), ov.j.as_deref()).map(|h| offset_hit(h, from))
-    });
     let chains: Vec<Chain> = locus.as_deref().and_then(chain_of).into_iter().collect();
     finish_numbering(&mut out, if chains.is_empty() { &ALL_CHAINS } else { &chains }, scheme, None, None, 0);
     if out.numbering.is_empty() && !chains.is_empty() {
@@ -461,15 +458,12 @@ fn protein_mutations(out: &mut Annotation, q: &[u8], v: &GeneHit, j: Option<&Gen
 fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides) -> Annotation {
     out.input_type = "nt".into();
     let r = refs();
-    // orientation: whichever strand shares more V k-mers
-    let rc = revcomp(&seq);
-    let fwd_best = r.v_candidates(&seq).first().map_or(0, |c| c.1);
-    let rev_best = r.v_candidates(&rc).first().map_or(0, |c| c.1);
-    let (q, is_rc) = if rev_best > fwd_best { (rc, true) } else { (seq, false) };
-    out.rev_comp = is_rc;
+    // the gene calls: nearly all the time, and the same for any numbering scheme
+    let calls::NtCalls { q, rev_comp, v, j, d, c, unsure } = calls::nt(&seq, ov);
+    out.rev_comp = rev_comp;
     out.sequence = String::from_utf8_lossy(&q).into_owned();
 
-    let Some(v) = assign_v(&q, ov.v.as_deref()) else {
+    let Some(v) = v else {
         out.error = Some(match &ov.v {
             Some(f) => format!("chosen V allele {f} not found"),
             None => NO_V.into(),
@@ -479,6 +473,12 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     };
     let v_allele = &r.alleles[v.allele];
     let locus = v_allele.locus.clone();
+    if unsure {
+        // a short V hit without a convincing J behind it: no call (see `calls::nt_calls`)
+        out.error = Some(NO_V.into());
+        out.aa = translate(&q, 0);
+        return out;
+    }
     let v_len = v.q_end - v.q_start;
     if v_len < SHORT_V {
         out.notes.push(format!(
@@ -487,56 +487,6 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
         ));
     }
     out.locus = Some(locus.clone());
-
-    // J: search downstream of the V alignment (allowing a little overlap)
-    let j_from = v.q_end.saturating_sub(20);
-    let j_hits = score_all(&q[j_from..], r.of(&locus, Segment::J), &NT, Trim::Start);
-    let j = pick(&q[j_from..], &j_hits, ov.j.as_deref())
-        .filter(|h| ov.j.is_some() || h.score >= MIN_J_SCORE)
-        .map(|h| offset_hit(h, j_from));
-    // A short V hit is only believable with a convincing J gene behind it: 10-25 nt can match
-    // a V gene by chance (a primer, a repeat, or a TCR read against an antibody-only set), and
-    // so can 10-15 nt of J.
-    let solid_j = j.as_ref().is_some_and(|j| j.q_end - j.q_start >= SOLID_J_LEN && j.identity >= SOLID_J_IDENTITY);
-    let solid_v = v_len >= SOLID_V_LEN && v.identity >= SOLID_V_IDENTITY;
-    if v_len < SHORT_V && !solid_v && !solid_j && ov.v.is_none() && ov.j.is_none() {
-        out.notes.clear();
-        out.locus = None;
-        out.error = Some(NO_V.into());
-        out.aa = translate(&q, 0);
-        return out;
-    }
-
-    // D: between V and J
-    let d = if matches!(locus.as_str(), "IGH" | "TRB" | "TRD") {
-        let d_from = v.q_end;
-        let d_to = j.as_ref().map_or(q.len(), |j| j.q_start.max(d_from));
-        if d_to > d_from {
-            let sub = &q[d_from..d_to];
-            let d_hits = score_all(sub, r.of(&locus, Segment::D), &NT_UNGAPPED, Trim::None);
-            pick(sub, &d_hits, ov.d.as_deref())
-                .filter(|h| ov.d.is_some() || h.aln.as_ref().map_or(0, |a| a.matches(sub, &r.alleles[h.allele].seq).0) >= MIN_D_MATCHES)
-                .map(|h| offset_hit(h, d_from))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    // C: the constant gene a read may run into after J (10x, RACE and full-length reads)
-    let c = j.as_ref().and_then(|j| {
-        let from = j.q_end;
-        if q.len() < from + MIN_C_LEN {
-            return None;
-        }
-        let sub = &q[from..];
-        let hits = score_all(sub, r.of(&locus, Segment::C), &NT, Trim::None);
-        pick(sub, &hits, ov.c.as_deref())
-            // must start close to the beginning of the C gene, right after J
-            .filter(|h| ov.c.is_some() || (h.score >= MIN_C_SCORE && h.g_start <= 12 && h.q_start <= 30))
-            .map(|h| offset_hit(h, from))
-    });
 
     // germline base per query position, plus alignment columns
     let n = q.len();

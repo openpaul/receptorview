@@ -137,7 +137,9 @@ fn versions_from_parts() {
     assert!(refs().info.latest);
 
     // a locus switched off is not searched: a TRB read finds no V, and comes back when on
+    // (its gene calls, kept from the first annotation, must not be reused while it is off)
     let trb = format!("{}GGGG{}", get("TRBV20-1*01"), get("TRBJ2-7*01"));
+    assert_eq!(annotate_record("t", &trb, "imgt").locus.as_deref(), Some("TRB"));
     receptorview::refs::set_locus_on("TRB", false);
     assert_eq!(receptorview::refs::loci_off(), vec!["TRB".to_string()]);
     assert!(annotate_record("t", &trb, "imgt").v.is_none());
