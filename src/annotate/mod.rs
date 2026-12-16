@@ -584,13 +584,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     out.aa = translate(&q, frame);
 
     // in-frame J: the J anchor maps onto a codon start in our frame
-    let j_anchor_q = j.as_ref().and_then(|j| {
-        let anchor = r.alleles[j.allele].anchor?;
-        j.aln.as_ref().unwrap().pairs().iter().find_map(|p| match p {
-            (Some(a), Some(b)) if *b == anchor => Some(*a),
-            _ => None,
-        })
-    });
+    let j_anchor_q = j.as_ref().and_then(|j| anchor_in_query(j, r.alleles[j.allele].anchor?, n));
     if j.is_some() {
         out.vj_in_frame = Some(j_anchor_q.map_or(false, |p| p >= frame && (p - frame) % 3 == 0));
     }
@@ -615,12 +609,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     // out of frame: the junction still runs from the V Cys104 codon to the end of the J
     // Trp/Phe118 codon in the read (AIRR), not to a codon of the V frame
     if out.vj_in_frame == Some(false) {
-        let v_anchor_q = v_allele.anchor.and_then(|anchor| {
-            v.aln.as_ref()?.pairs().iter().find_map(|p| match p {
-                (Some(a), Some(b)) if *b == anchor => Some(*a),
-                _ => None,
-            })
-        });
+        let v_anchor_q = v_allele.anchor.and_then(|anchor| anchor_in_query(&v, anchor, n));
         if let (Some(a), Some(b)) = (v_anchor_q, j_anchor_q) {
             if b > a + 3 && b + 3 <= q.len() {
                 let jn = String::from_utf8_lossy(&q[a..b + 3]).into_owned();
@@ -666,6 +655,27 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
 
     out.completed = completed;
     out
+}
+
+/// Query position of germline position `anchor` in a gene hit. A local alignment of a mutated
+/// read can stop short of the anchor codon (V 3' end, J 5' end); then it is placed from the
+/// nearest aligned base, assuming no indel in between, if that is at most 12 nt away and
+/// inside the read.
+fn anchor_in_query(hit: &GeneHit, anchor: usize, n: usize) -> Option<usize> {
+    let pairs = hit.aln.as_ref()?.pairs();
+    let matched = || pairs.iter().filter_map(|p| match p {
+        (Some(a), Some(b)) => Some((*a, *b)),
+        _ => None,
+    });
+    if let Some((a, _)) = matched().find(|&(_, b)| b == anchor) {
+        return Some(a);
+    }
+    let (a, b) = matched().min_by_key(|&(_, b)| b.abs_diff(anchor))?;
+    if b.abs_diff(anchor) > 12 {
+        return None;
+    }
+    let q = a as i64 + anchor as i64 - b as i64;
+    (q >= 0 && q as usize + 3 <= n).then_some(q as usize)
 }
 
 pub fn annotate_text(text: &str, scheme: &str) -> Vec<Annotation> {

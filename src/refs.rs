@@ -380,14 +380,16 @@ fn j_anchor(seq: &[u8]) -> Option<usize> {
     None
 }
 
-/// Codon start of the V anchor: the last in-frame TGT/TGC in the 3' end of a V coding sequence.
+/// Codon start of the V anchor: the last in-frame TGT/TGC in the 3' end of a V coding sequence,
+/// or the first of two in a row (IGLV2-11, -23: Y-Y-C104-C105).
 fn v_anchor(seq: &[u8]) -> Option<usize> {
     let last = (seq.len() / 3).checked_sub(1)?;
-    (0..=last)
-        .rev()
-        .take(12)
-        .map(|c| c * 3)
-        .find(|&p| &seq[p..p + 2] == b"TG" && matches!(seq[p + 2], b'T' | b'C'))
+    let cys = |p: usize| &seq[p..p + 2] == b"TG" && matches!(seq[p + 2], b'T' | b'C');
+    let mut p = (0..=last).rev().take(12).map(|c| c * 3).find(|&p| cys(p))?;
+    while p >= 3 && cys(p - 3) {
+        p -= 3;
+    }
+    Some(p)
 }
 
 impl Refs {
@@ -527,5 +529,11 @@ mod tests {
         let j6 = r.alleles.iter().find(|a| a.name == "IGHJ6*02").or_else(|| r.alleles.iter().find(|a| a.name.starts_with("IGHJ6"))).unwrap();
         let aa = translate(&j6.seq[j6.anchor.unwrap()..], 0);
         assert!(aa.starts_with("WG"), "{aa}");
+        // Y-Y-C-C (IGLV2-11, -23): Cys104 is the first of the two
+        for name in ["IGLV2-11", "IGLV2-23"] {
+            let v = r.alleles.iter().find(|a| a.name.starts_with(name)).unwrap();
+            let p = v.anchor.unwrap();
+            assert_eq!(translate(&v.seq[p - 6..p + 6], 0), "YYCC", "{}", v.name);
+        }
     }
 }
