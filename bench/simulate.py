@@ -1,7 +1,8 @@
 """Simulate V(D)J rearrangements with a known truth, for benchmarking.
 
 Uses the built-in human germline set (`cargo run --example germline -- human`): functional V and J alleles
-whose conserved codons (V Cys104, J Trp/Phe118) can be found, and D genes for IGH, TRB and TRD.
+whose conserved codons (V Cys104, J Trp/Phe118; the germline set's anchors, else by motif)
+are canonical, and D genes for IGH, TRB and TRD.
 The seven loci (IGH, IGK, IGL, TRA, TRB, TRG, TRD) take turns, so each gets n/7 sequences,
 and antibodies of each locus cycle through the mutation rates.
 Each sequence: the full V (from codon 1, trimmed 0-6 nt at its 3' end, never into the Cys
@@ -51,19 +52,23 @@ def j_anchor(seq: str):
 
 
 def load(path: Path):
+    """(locus, segment) -> [(name, functional, sequence, anchor)]; the anchor is the germline
+    set's own (OGRDB's delineation, or immunum's numbering), else found by motif."""
     by = {}
     for line in path.read_text().splitlines():
-        locus, seg, name, func, seq = line.split("\t")
-        by.setdefault((locus, seg), []).append((name, func, seq))
+        locus, seg, name, func, seq, *rest = line.split("\t")
+        given = int(rest[0]) if rest and rest[0] else None
+        anchor = given if given is not None else v_anchor(seq) if seg == "V" else j_anchor(seq) if seg == "J" else None
+        by.setdefault((locus, seg), []).append((name, func, seq, anchor))
     return by
 
 
 def usable(by, locus):
-    vs = [(n, s, v_anchor(s)) for n, f, s in by.get((locus, "V"), []) if f != "0" and len(s) > 250 and translate(s).count("*") == 0]
-    vs = [v for v in vs if v[2] is not None]
-    js = [(n, s, j_anchor(s)) for n, f, s in by.get((locus, "J"), []) if f != "0"]
-    js = [j for j in js if j[2] is not None]
-    ds = [(n, s) for n, f, s in by.get((locus, "D"), []) if f != "0"]
+    vs = [(n, s, a) for n, f, s, a in by.get((locus, "V"), []) if f != "0" and len(s) > 250 and translate(s).count("*") == 0]
+    vs = [v for v in vs if v[2] is not None and translate(v[1][v[2] : v[2] + 3]) == "C"]
+    js = [(n, s, a) for n, f, s, a in by.get((locus, "J"), []) if f != "0"]
+    js = [j for j in js if j[2] is not None and translate(j[1][j[2] : j[2] + 3]) in ("W", "F")]
+    ds = [(n, s) for n, f, s, _ in by.get((locus, "D"), []) if f != "0"]
     return vs, ds, js
 
 

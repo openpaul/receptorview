@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from simulate import j_anchor, load  # noqa: E402
+from simulate import load  # noqa: E402
 
 CHAIN = {"IGH": "JH", "IGK": "JK", "IGL": "JL", "TRA": "JA", "TRB": "JB", "TRG": "JG", "TRD": "JD"}
 
@@ -23,10 +23,9 @@ def main():
         for seg in "VDJ":
             lines = []
             for locus in loci:
-                for name, _, seq in by.get((locus, seg), []):
+                for name, _, seq, a in by.get((locus, seg), []):
                     lines.append(f">{name}\n{seq}")
                     if seg == "J":
-                        a = j_anchor(seq)
                         if a is not None:
                             aux.append(f"{name}\t{a % 3}\t{CHAIN[locus]}\t{a - 1}\t0")
             (out / f"{kind}_{seg}.fasta").write_text("\n".join(lines) + "\n")
