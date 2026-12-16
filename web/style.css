@@ -386,6 +386,7 @@ a.tb-btn { text-decoration: none; }
   background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); }
 .menu-items button { border: 0; text-align: left; font-size: 13px; padding: 0.35rem 0.6rem; }
 .menu-items button:hover { background: var(--bg); }
+.menu-check { display: flex; align-items: center; gap: 0.4rem; font-size: 13px; padding: 0.35rem 0.6rem 0.5rem; margin-bottom: 0.2rem; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; }
 
 .workspace { display: grid; grid-template-columns: var(--list-w, 600px) 5px minmax(0, 1fr); min-height: 0; }
 .workspace.empty { grid-template-columns: minmax(0, 1fr); }

@@ -90,7 +90,12 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   start screen and comes back with the Input button; files drop anywhere. Germline upload
   and About are `<dialog>`s. Tooltips are drawn by `web/tooltip.js` (glossary texts).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,
-  JSON.
+  JSON. The FR/CDR columns follow the chosen scheme, or IMGT with "Regions by IMGT (AIRR
+  standard)" in the Export menu (`export_imgt_regions`, localStorage); `region_definition`
+  says which. `export::export_regions` cuts them from the read one after another, so they
+  always join up into the V(D)J without gaps or overlaps (test `exported_regions_join_up`).
+  With IMGT regions the CDR3 is the junction without its anchors (also out of frame, FR4
+  then in the J's frame). `junction` is always IMGT; the CDR3 in the page stays IMGT.
 - **Constant genes / isotype:** C call after J, isotype (IgG1 … κ, λ, TRBC1), C track in
   the alignment, AIRR `c_call`.
 - **Adapters:** TSO, TruSeq, P5/P7, Nextera, poly-A/T named in notes and the alignment.

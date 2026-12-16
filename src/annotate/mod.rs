@@ -272,6 +272,14 @@ pub struct Annotation {
     /// where the chosen scheme's CDR3 differs from it.
     #[serde(skip)]
     pub cdr3_imgt: Option<(usize, usize)>,
+    /// The junction as bases `start..end` of `sequence`, when the read holds all of it (also
+    /// out of frame): where the IMGT CDR3 starts and ends in the exported regions.
+    #[serde(skip)]
+    pub junction_q: Option<(usize, usize)>,
+    /// The regions by IMGT when another scheme is chosen (`regions` follows the scheme), for
+    /// exporting IMGT regions.
+    #[serde(skip)]
+    pub regions_imgt: Vec<RegionSpan>,
     pub alignment: Vec<Column>,
     pub germline_aa: Vec<Option<char>>,
     pub mutations: Vec<Mutation>,
@@ -582,6 +590,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
                 out.cdr3_aa = Some(translate(&q[a + 3..b], 0));
                 out.junction_aa = Some(translate(&q[a..b + 3], 0));
                 out.junction = Some(jn);
+                out.junction_q = Some((a, b + 3));
             }
         }
     }

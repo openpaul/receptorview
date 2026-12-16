@@ -55,6 +55,7 @@
     <details class="menu off" id="export-menu">
       <summary class="tb-btn" title="Download the results"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export</span></summary>
       <div class="menu-items">
+        <label class="menu-check" title="Off: FR1–FR4 and CDR1–CDR3 in the AIRR tables follow the numbering you chose (e.g. Kabat). On: they follow IMGT, as the AIRR standard defines them. Either way they join up into the whole V(D)J, without gaps or overlaps. The junction is always IMGT's."><input type="checkbox" id="export-imgt"> Regions by IMGT (AIRR standard)</label>
         <button type="button" id="dl-curated" title="AIRR table without the excluded chains, with your status, notes and changes (curation_status, curation_note, curation_edits, sequence_original)">Curated AIRR TSV</button>
         <button type="button" id="dl-log" title="Every change you made, with the time: status, notes, corrections, fixed bases, allele and pair choices">Change log (TSV)</button>
         <button type="button" id="dl-airr" title="Download as an AIRR rearrangement table (tab-separated), for other immune-repertoire tools">AIRR TSV</button>

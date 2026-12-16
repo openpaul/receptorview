@@ -1417,9 +1417,9 @@ function sequencesCard({ r, sequences }) {
 }
 
 // ---------- downloads ----------
-/** `kind`: airr, completed or json; `one`: a sequence index, or -1 for all. */
 /** Download `kind` for `chains` (a receptor's), or everything. */
 async function download(kind, chains = []) {
+  await call("set_export_imgt_regions", $("#export-imgt").checked);
   const { name, text } = await call("download", kind, JSON.stringify(chains));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: kind === "json" ? "application/json" : "text/plain" }));
@@ -1427,6 +1427,10 @@ async function download(kind, chains = []) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+// FR/CDR columns by IMGT instead of the chosen scheme: remembered
+const EXPORT_IMGT = "receptorview-export-imgt";
+$("#export-imgt").checked = localStorage.getItem(EXPORT_IMGT) === "1";
+$("#export-imgt").addEventListener("change", (e) => localStorage.setItem(EXPORT_IMGT, e.target.checked ? "1" : "0"));
 $("#dl-airr").addEventListener("click", () => download("airr"));
 $("#dl-completed").addEventListener("click", () => download("completed"));
 $("#dl-json").addEventListener("click", () => download("json"));

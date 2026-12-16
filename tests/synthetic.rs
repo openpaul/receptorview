@@ -396,3 +396,42 @@ fn heavily_mutated_v_is_called() {
     assert!(h.ties.iter().any(|t| t.starts_with("IGHV1-2")), "{:?}", h.call);
     assert!(h.identity < 0.75, "{}", h.identity);
 }
+
+/// The exported FR/CDR columns are the V(D)J the read covers, cut into consecutive pieces
+/// (no gaps, no overlaps), for every scheme, by the scheme or by IMGT. With IMGT the CDR3 is
+/// the junction without its anchors (AIRR), also out of frame; with Kabat the heavy CDR3 is
+/// two codons shorter.
+#[test]
+fn exported_regions_join_up() {
+    use receptorview::export::export_regions;
+    let heavy = rearrange("IGHV3-23*01", Some("IGHD3-10*01"), "IGHJ4*02");
+    let kappa = rearrange("IGKV1-39*01", None, "IGKJ1*01");
+    let mut out_of_frame = heavy.clone();
+    let vc = refs().alleles.iter().find(|a| a.name == "IGHV3-23*01").unwrap().anchor.unwrap();
+    out_of_frame.insert(vc + 10, b'A');
+    let names = ["fwr1", "cdr1", "fwr2", "cdr2", "fwr3", "cdr3", "fwr4"];
+    for (what, s) in [("heavy", &heavy), ("kappa", &kappa), ("out of frame", &out_of_frame)] {
+        for scheme in ["imgt", "kabat", "chothia", "martin", "aho"] {
+            let a = annotate_record("x", std::str::from_utf8(s).unwrap(), scheme);
+            assert_eq!(a.vj_in_frame, Some(what != "out of frame"), "{what}");
+            for imgt in [false, true] {
+                let g = export_regions(&a, imgt);
+                let ctx = format!("{what}, {scheme}, imgt regions {imgt}: {g:?}");
+                assert_eq!(g.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), names, "{ctx}");
+                let nt: String = g.iter().map(|x| x.1.as_str()).collect();
+                assert!(a.sequence.contains(&nt), "{ctx}");
+                if what != "out of frame" {
+                    let aa: String = g.iter().map(|x| x.2.as_str()).collect();
+                    assert!(a.aa.contains(&aa), "{ctx}");
+                }
+                let cdr3 = &g[5];
+                if imgt || scheme == "imgt" {
+                    assert_eq!(Some(&cdr3.1), a.cdr3.as_ref(), "{ctx}");
+                    assert_eq!(Some(&cdr3.2), a.cdr3_aa.as_ref(), "{ctx}");
+                } else if what == "heavy" && scheme == "kabat" {
+                    assert_eq!(cdr3.1.len() + 6, a.cdr3.as_ref().unwrap().len(), "{ctx}");
+                }
+            }
+        }
+    }
+}

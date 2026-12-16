@@ -10,7 +10,7 @@ self.onmessage = async ({ data: { id, fn, args, raw } }) => {
   try {
     if (typeof wasm[fn] !== "function" || fn === "default" || fn === "initSync") throw new Error(`unknown request ${fn}`);
     const out = wasm[fn](...args);
-    self.postMessage({ id, result: raw ? out : JSON.parse(out) });
+    self.postMessage({ id, result: raw || out === undefined ? out : JSON.parse(out) });
   } catch (e) {
     self.postMessage({ id, error: String(e?.message ?? e) });
   }

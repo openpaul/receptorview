@@ -22,6 +22,8 @@ pub struct Session {
     pub log: Vec<Change>,
     /// the time to log changes with (TT.MM.JJJJ HH:MM), set by the page before a change
     pub now: String,
+    /// FR/CDR columns of the AIRR exports by IMGT (AIRR's definition) instead of the chosen scheme
+    pub export_imgt_regions: bool,
 }
 
 const LOCI: [&str; 7] = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"];
@@ -442,8 +444,8 @@ impl Session {
         let rs: Vec<Annotation> = idx.iter().map(|&i| self.results[i].clone()).collect();
         let cells: Vec<Option<String>> = idx.iter().map(|&i| cell[i].clone()).collect();
         Some(match kind {
-            "airr" => (format!("{stem}_airr.tsv"), export::airr_tsv(&rs, &cells)),
-            "curated" => (format!("{stem}_curated_airr.tsv"), export::airr_tsv(&rs, &cells)),
+            "airr" => (format!("{stem}_airr.tsv"), export::airr_tsv(&rs, &cells, self.export_imgt_regions)),
+            "curated" => (format!("{stem}_curated_airr.tsv"), export::airr_tsv(&rs, &cells, self.export_imgt_regions)),
             "log" => (format!("{stem}_changes.tsv"), curation::log_tsv(&self.log)),
             "completed" => (format!("{stem}_completed.fasta"), export::completed_fasta(&rs)),
             "json" => (format!("{stem}.json"), if rs.len() == 1 && only.is_some() { serde_json::to_string_pretty(&rs[0]).ok()? } else { serde_json::to_string_pretty(&rs).ok()? }),

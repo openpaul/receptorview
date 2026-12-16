@@ -177,8 +177,8 @@ pub(super) fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: S
     out.numbering.sort_by_key(|n| n.aa_index);
 
     let read_nt_of = |k: usize| frame.map(|f| f + 3 * k);
-    out.regions = disp
-        .regions
+    let to_read_regions = |regions: &[(String, usize, usize)]| -> Vec<RegionSpan> {
+        regions
         .iter()
         .filter_map(|(name, s, e)| {
             // clip the region to the residues present in the read
@@ -202,7 +202,12 @@ pub(super) fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: S
                 partial: qe - qs < e - s,
             })
         })
-        .collect();
+        .collect()
+    };
+    out.regions = to_read_regions(&disp.regions);
+    if display.is_some() {
+        out.regions_imgt = to_read_regions(&imgt.regions);
+    }
 
     // IMGT anchors: 23/104 Cys, 118 Trp/Phe (source coordinates)
     let imgt_idx = |num: u8| {
@@ -222,6 +227,10 @@ pub(super) fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: S
             out.junction_aa = Some(src_aa[a..=b].to_string());
             out.cdr3_aa = Some(src_aa[a + 1..b].to_string());
             out.cdr3_imgt = Some((a + 1, b));
+            if let (Some(qa), Some(qb), Some(f)) = (to_read(a), to_read(b), frame) {
+                let (na, nb) = (f + 3 * qa, f + 3 * qb + 3);
+                out.junction_q = (nb <= read_nt.len()).then_some((na, nb));
+            }
             if let (Some(na), Some(nb)) = (src_nt_of(a), src_nt_of(b)) {
                 out.junction = src_nt.get(na..nb + 3).map(str::to_string);
                 out.cdr3 = src_nt.get(na + 3..nb).map(str::to_string);

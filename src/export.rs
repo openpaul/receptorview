@@ -4,7 +4,7 @@ use crate::annotate::{Annotation, GeneHit};
 use crate::seq::revcomp;
 use std::collections::HashMap;
 
-const AIRR_COLUMNS: [&str; 81] = [
+const AIRR_COLUMNS: [&str; 82] = [
     "sequence_id", "sequence", "rev_comp", "productive", "locus", "v_call", "d_call", "j_call", "c_call", "cell_id", "clone_id",
     "sequence_alignment", "germline_alignment", "junction", "junction_aa", "junction_length", "v_cigar", "d_cigar", "j_cigar",
     "stop_codon", "vj_in_frame", "v_score", "v_identity", "d_score", "d_identity", "j_score", "j_identity",
@@ -14,7 +14,7 @@ const AIRR_COLUMNS: [&str; 81] = [
     "c_score", "c_identity", "c_sequence_start", "c_sequence_end", "c_germline_start", "c_germline_end",
     "fwr1", "fwr1_aa", "cdr1", "cdr1_aa", "fwr2", "fwr2_aa", "cdr2", "cdr2_aa", "fwr3", "fwr3_aa", "cdr3", "cdr3_aa", "fwr4", "fwr4_aa",
     "sequence_aa", "germline_reverted", "germline_reverted_aa", "completed_sequence", "completed_sequence_aa", "completion_note",
-    "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme", "germline_reference", "input_v_call", "input_d_call", "input_j_call",
+    "v_mutations", "v_mutation_frequency", "v_mutations_aa", "r_cdr", "s_cdr", "r_fwr", "s_fwr", "numbering_scheme", "region_definition", "germline_reference", "input_v_call", "input_d_call", "input_j_call",
     "curation_status", "curation_note", "curation_edits", "sequence_original",
 ];
 
@@ -35,7 +35,8 @@ fn tf(b: Option<bool>) -> String {
 
 /// AIRR rearrangement TSV (plus cell_id, clone_id, completed and germline-reverted sequences).
 /// `cell_ids`: one per record, the receptor's cell id (paired chains share one).
-pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>]) -> String {
+/// AIRR rearrangements; `imgt`: FR/CDR columns by IMGT, else by the chosen numbering scheme.
+pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>], imgt: bool) -> String {
     let mut out = AIRR_COLUMNS.join("\t");
     out.push('\n');
     for (k, r) in rs.iter().enumerate() {
@@ -65,8 +66,6 @@ pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>]) -> String {
         set("junction_length", r.junction.as_ref().map(|j| j.len().to_string()));
         set("stop_codon", Some(tf(r.stop_codon)));
         set("vj_in_frame", Some(tf(r.vj_in_frame)));
-        set("cdr3", r.cdr3.clone());
-        set("cdr3_aa", r.cdr3_aa.clone());
         set("sequence_aa", Some(r.aa.clone()));
         set("germline_reverted", r.germline_nt.clone());
         set("germline_reverted_aa", r.germline_translation.clone());
@@ -85,24 +84,69 @@ pub fn airr_tsv(rs: &[Annotation], cell_ids: &[Option<String>]) -> String {
             set("v_mutations_aa", Some(r.aa_mutations.iter().map(|m| format!("{}{}{}", m.from, m.position, m.to)).collect::<Vec<_>>().join(",")));
         }
         set("numbering_scheme", Some(r.scheme.clone()));
+        // which numbering the FR/CDR columns follow
+        set("region_definition", Some(if imgt || r.regions_imgt.is_empty() { "imgt".into() } else { r.scheme.clone() }));
         set("germline_reference", Some(r.reference.clone()));
         for (p, h) in [("v", &r.v), ("d", &r.d), ("j", &r.j), ("c", &r.c)] {
             if let Some(h) = h {
                 hit(&mut o, p, h);
             }
         }
-        for g in &r.regions {
-            if g.name != "cdr3" || !o.contains_key("cdr3") {
-                let (k, ka) = region_keys(&g.name);
-                o.insert(k, if nt { g.nt.clone() } else { String::new() });
-                o.insert(ka, g.aa.clone());
-            }
+        let regions = export_regions(r, imgt);
+        for (name, n, a) in &regions {
+            let (k, ka) = region_keys(name);
+            o.insert(k, n.clone());
+            o.insert(ka, a.clone());
+        }
+        // a CDR3 the read doesn't cover (filled from germline) still gets its IMGT sequence
+        if !regions.iter().any(|g| g.0 == "cdr3") && (imgt || r.scheme == "imgt") {
+            o.insert("cdr3", r.cdr3.clone().unwrap_or_default());
+            o.insert("cdr3_aa", r.cdr3_aa.clone().unwrap_or_default());
         }
         let row: Vec<String> = AIRR_COLUMNS.iter().map(|c| o.get(c).map_or(String::new(), |v| v.replace(['\t', '\n'], " "))).collect();
         out.push_str(&row.join("\t"));
         out.push('\n');
     }
     out
+}
+
+/// The FR/CDR columns of `r` as (region, nt, aa): all from one definition (the chosen scheme's,
+/// or IMGT's when `imgt`), cut from the read one after another, so together they are the
+/// V(D)J the read covers, without gaps or overlaps. With IMGT regions the CDR3 is the junction
+/// without its anchors, as AIRR defines it, also when the junction is out of frame (FR4 is
+/// then read in the J's frame).
+pub fn export_regions(r: &Annotation, imgt: bool) -> Vec<(String, String, String)> {
+    let use_imgt = imgt && !r.regions_imgt.is_empty();
+    let spans = if use_imgt { &r.regions_imgt } else { &r.regions };
+    if r.input_type != "nt" {
+        return spans.iter().map(|g| (g.name.clone(), String::new(), g.aa.clone())).collect();
+    }
+    let mut b: Vec<(String, usize, usize)> = spans.iter().map(|g| (g.name.clone(), g.nt_start, g.nt_end)).collect();
+    if use_imgt || r.scheme == "imgt" {
+        if let (Some((ja, jb)), Some(k)) = (r.junction_q, b.iter().position(|g| g.0 == "cdr3")) {
+            b[k].1 = ja + 3;
+            b[k].2 = jb - 3;
+            if k > 0 {
+                b[k - 1].2 = ja + 3;
+            }
+            if k + 1 < b.len() {
+                b[k + 1].1 = jb - 3;
+            }
+        }
+    }
+    // one after another: each region starts where the one before ends
+    for k in 1..b.len() {
+        b[k].1 = b[k - 1].2;
+        b[k].2 = b[k].2.max(b[k].1);
+    }
+    let seq = r.sequence.as_bytes();
+    b.into_iter()
+        .filter(|g| g.2 > g.1)
+        .map(|(name, s, e)| {
+            let nt = seq.get(s..e.min(seq.len())).unwrap_or(&[]);
+            (name, String::from_utf8_lossy(nt).into_owned(), crate::seq::translate(nt, 0))
+        })
+        .collect()
 }
 
 fn region_keys(name: &str) -> (&'static str, &'static str) {

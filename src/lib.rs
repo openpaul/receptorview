@@ -222,6 +222,12 @@ pub fn detail(i: usize, per: usize, partner_index: i32) -> Result<String, JsErro
     session::read_paired(|s, rec| s.detail_in(rec, i, per, partner(partner_index))).ok_or_else(missing)
 }
 
+/// FR/CDR columns of the AIRR exports by IMGT (true) or by the chosen numbering scheme.
+#[wasm_bindgen]
+pub fn set_export_imgt_regions(on: bool) {
+    session::with_same_pairs(|s| s.export_imgt_regions = on);
+}
+
 /// A download: `kind` airr, curated (AIRR without excluded chains), log (changes), completed
 /// or json, for the chains in `chains` (a JSON array, e.g. a receptor's) or all (`[]`). `{name, text}`.
 #[wasm_bindgen]
