@@ -731,7 +731,9 @@ addEventListener("keydown", (e) => {
 /** Where the selection is in the list as sorted and filtered: [index, length]; -1 if not in it. */
 function listPos() {
   const list = order.map(chainOfItem);
-  const cur = view === "chains" ? selected : chainOfItem(receptors.indexOf(receptorOf(selected)));
+  // after Clear session (or before anything is annotated) there is no receptor: nothing selected
+  const r = view === "chains" ? -1 : receptors.indexOf(receptorOf(selected));
+  const cur = view === "chains" ? selected : r < 0 ? undefined : chainOfItem(r);
   return [list.indexOf(cur), list, cur];
 }
 /** Select the next (1) or previous (-1) item of the list, as sorted and filtered. */
