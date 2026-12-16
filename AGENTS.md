@@ -58,9 +58,21 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 ## Done
 
 - **Input:**
-  - Paste text, or drop or open several files: FASTA, CSV/TSV, Excel (calamine in WASM),
-    AIRR TSV/Parquet (vendored hyparquet bundle) and Sanger `.ab1` (the instrument's own
-    base calls, no QC).
+  - Paste text, or drop or open several files: FASTA, FASTQ, CSV/TSV, Excel (calamine in
+    WASM), AIRR TSV/Parquet (vendored hyparquet bundle) and Sanger `.ab1` (the instrument's
+    own base calls). Any of them gzipped (`.gz`, unpacked in the page by
+    `DecompressionStream`).
+  - **Base quality** (`src/quality.rs`): FASTQ (Phred+33) and the trace's `PCON` give
+    `Record.quality`. Opened reads with quality show as FASTQ in the text box, so editing it
+    keeps the scores; projects (and so undo) store them as Phred+33. Low-quality read ends
+    (outside the best stretch of `Q − 20`, Mott-style at Q20) are cut from the completed
+    sequence like a user's cut and germline fills in (`Completion.low_quality_5/3`); "Keep"
+    sets `Ends.keep_low_quality`. Bases below Q20 are faded in the alignment, every read
+    base's tooltip gives its Q, mutations carry the score (Q column, note when some sit on
+    low-quality bases). Gene calls still use the whole read. Fixed bases get
+    `quality::FIXED`; `Curation.reversed` says the fixed sequence runs against the record.
+    No read merging (R1/R2), UMIs or consensus: that is repertoire preprocessing, out of
+    scope.
   - Detects nucleotide vs protein and the strand.
   - Finds the sequence and ID columns by name or content; keeps `cell_id` / `clone_id`.
 - **Gene calls:**
@@ -318,8 +330,6 @@ Sketch: find every V(D)J region in the sequence and make each one a record
 annotating the vector features and the chains, perhaps with a small built-in feature
 library (common promoters, tags, 2A peptides) and ORF finding. Decide the scope first:
 splitting chains is small and useful alone; the map is the big part.
-Also open for Sanger (.ab1): per-base quality (`PCON`) is not read, so noisy read ends
-are annotated as they are; trim or colour low-quality bases.
 
 Older items, still open:
 

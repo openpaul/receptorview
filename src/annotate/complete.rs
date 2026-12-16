@@ -7,8 +7,9 @@ use crate::seq::translate;
 /// The V(D)J region with missing 5' V and 3' J bases restored from germline (e.g. 10x truncation),
 /// from codon 1 of FR1 to the end of J, trimmed to whole codons. `ends`: the user's choices
 /// (cut more read bases, don't fill from germline); without fill the 5' end starts at the
-/// next whole codon.
-pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<&Allele>, ends: &Ends) -> Option<Completion> {
+/// next whole codon. `good`: the read's good part by quality (`quality::good_part`); bases
+/// outside it are cut like the user's cuts, unless the user keeps them.
+pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, ja: Option<&Allele>, ends: &Ends, good: Option<(usize, usize)>) -> Option<Completion> {
     let mut nt = Vec::new();
     let mut notes = Vec::new();
     // 5': germline bases before the V alignment. Query bases just upstream of the alignment
@@ -27,9 +28,16 @@ pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, 
         _ => (q_end, 0),
     };
     let (read_from, read_to) = (read_start, read_end);
-    let cut_5 = ends.cut_5.min(read_end.saturating_sub(read_start + 30));
+    // low-quality read ends, cut unless the user keeps them (or cuts more)
+    let (q5, q3) = match good.filter(|_| !ends.keep_low_quality) {
+        Some((a, b)) => (a.saturating_sub(read_from), read_to.saturating_sub(b)),
+        None => (0, 0),
+    };
+    let cut_5 = ends.cut_5.max(q5).min(read_end.saturating_sub(read_start + 30));
     read_start += cut_5;
-    let cut_3 = ends.cut_3.min(read_end.saturating_sub(read_start + 30));
+    let cut_3 = ends.cut_3.max(q3).min(read_end.saturating_sub(read_start + 30));
+    let low_quality_5 = if q5 > ends.cut_5 { cut_5 } else { 0 };
+    let low_quality_3 = if q3 > ends.cut_3 { cut_3 } else { 0 };
     read_end -= cut_3;
     if ja.is_some() {
         missing_3 += cut_3;
@@ -60,8 +68,12 @@ pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, 
     if ends.no_fill_3 && missing_3 > 0 {
         notes.push(format!("3' end not filled from germline (you chose so): {missing_3} nt of J missing"));
     }
-    if cut_5 + cut_3 > 0 {
-        notes.push(format!("you cut {cut_5} nt at the 5' end and {cut_3} nt at the 3' end of the read"));
+    if low_quality_5 + low_quality_3 > 0 {
+        notes.push(format!("left out low-quality read ends: {low_quality_5} nt at the 5' end and {low_quality_3} nt at the 3' end"));
+    }
+    let (by_you_5, by_you_3) = (if low_quality_5 > 0 { 0 } else { cut_5 }, if low_quality_3 > 0 { 0 } else { cut_3 });
+    if by_you_5 + by_you_3 > 0 {
+        notes.push(format!("you cut {by_you_5} nt at the 5' end and {by_you_3} nt at the 3' end of the read"));
     }
     let trimmed_3 = nt.len() % 3;
     nt.truncate(nt.len() - trimmed_3);
@@ -92,6 +104,8 @@ pub(super) fn complete(q: &[u8], v: &GeneHit, j: Option<&GeneHit>, va: &Allele, 
         read_to,
         cut_5,
         cut_3,
+        low_quality_5,
+        low_quality_3,
         notes,
     })
 }

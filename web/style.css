@@ -521,6 +521,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .seq-editor .k { font-weight: 600; min-width: 2.6rem; }
 .row span.cut, s.cut { text-decoration: line-through; text-decoration-color: var(--mut-r); color: var(--muted); opacity: 0.7; }
 .row span[data-end] { cursor: pointer; }
+/* read bases below Q20 (FASTQ, Sanger trace) */
+.row span.lowq, .lowq-key { opacity: 0.5; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+tr.lowq-row td { color: var(--muted); }
 .end { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; }
 .end .k { font-weight: 600; min-width: 1.6rem; }
 .end input[type=number] { width: 3.5rem; }

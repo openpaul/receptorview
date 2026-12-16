@@ -276,6 +276,10 @@ async function loadFiles(files) {
         const header = Object.keys(objs[0] ?? {});
         const table = [header, ...objs.map((o) => header.map((h) => (o[h] == null ? "" : String(o[h]))))];
         infos.push(await call("add_rows", f.name, JSON.stringify(table)));
+      } else if (/\.gz$/i.test(f.name)) {
+        // gzipped files (reads.fastq.gz …): unpacked here, then read by their inner name
+        const bytes = await new Response(f.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+        infos.push(await call("add_file", f.name.replace(/\.gz$/i, ""), new Uint8Array(bytes)));
       } else infos.push(await call("add_file", f.name, new Uint8Array(await f.arrayBuffer())));
     } catch (e) {
       infos.push(e.message);
@@ -1109,8 +1113,10 @@ function trimChoices(r, pos, cutEnd) {
   const c = r.completed;
   if (!c || pos < c.read_from || pos >= c.read_to) return [];
   const fill = (k) => (r.ends?.[`no_fill_${k}`] ? "" : "; germline fills in");
-  if (cutEnd === "5") return [{ label: "Keep from here", title: "Trim the 5′ end only up to the base before this one", patch: { cut_5: pos - c.read_from }, msg: "5′ trim shortened" }];
-  if (cutEnd === "3") return [{ label: "Keep to here", title: "Trim the 3′ end only after this base", patch: { cut_3: c.read_to - pos - 1 }, msg: "3′ trim shortened" }];
+  // shortening a cut for low quality makes both ends the user's: the other end keeps its cut as it is
+  const own = (k, patch) => (c[`low_quality_${k}`] > 0 ? { keep_low_quality: true, [`cut_${k === "5" ? "3" : "5"}`]: c[`cut_${k === "5" ? "3" : "5"}`], ...patch } : patch);
+  if (cutEnd === "5") return [{ label: "Keep from here", title: "Trim the 5′ end only up to the base before this one", patch: own("5", { cut_5: pos - c.read_from }), msg: "5′ trim shortened" }];
+  if (cutEnd === "3") return [{ label: "Keep to here", title: "Trim the 3′ end only after this base", patch: own("3", { cut_3: c.read_to - pos - 1 }), msg: "3′ trim shortened" }];
   const mid = (c.read_from + c.read_to) / 2;
   return pos < mid
     ? [{ label: `Trim 5′ to here`, title: `Cut the read's first ${pos - c.read_from + 1} nt, up to and including this base${fill("5")}`, patch: { cut_5: pos - c.read_from + 1 }, msg: `5′ end trimmed by ${pos - c.read_from + 1} nt` }]
@@ -1407,6 +1413,7 @@ function alignmentCard({ r, alignment: a }) {
       ${a.vernier ? `<span><u class="vernier-key">X</u> ${ab("Vernier", "Vernier residue")}</span>` : ""}
       <span>“.” = identical to germline</span>
       ${filled.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${filled.join(", ").replace(/ nt /g, ` ${ab("nt")} `)})</span>` : ""}
+      ${r.has_quality ? `<span title="Read bases below Q20 (more than 1 in 100 may be wrong); hover a base for its score"><span class="lowq-key mono">ACG</span> = low quality</span>` : ""}
     </div>
     ${endsBar(r)}
     <div class="aln" data-aa="${esc(a.aa ?? "")}">${blocksHTML(a.blocks)}</div>
@@ -1428,11 +1435,16 @@ function endsBar(r) {
     if (e[`no_fill_${k}`]) parts.push(`<span>not filled from germline</span><button type="button" class="mini" data-ends='{"no_fill_${k}":false}' title="Add the bases the read lacks from ${esc(gene)}">Fill from germline</button>`);
     else if (added > 0) parts.push(`<span><span class="filled mono">${added}</span> ${ab("nt")} of ${esc(gene)} filled from germline</span><button type="button" class="mini" data-ends='{"no_fill_${k}":true}' title="Leave the completed sequence ${k === "5" ? "starting" : "ending"} where the read does">Don't fill</button>`);
     else parts.push(`<span class="muted">read complete</span>`);
-    if (cut > 0) parts.push(`<span><s class="cut mono">${cut}</s> ${ab("nt")} trimmed by you</span><button type="button" class="mini" data-ends='{"cut_${k}":0}'>Undo trim</button>`);
+    const other = k === "5" ? "3" : "5";
+    if (comp[`low_quality_${k}`] > 0) parts.push(`<span><s class="cut mono">${cut}</s> ${ab("nt")} of low quality left out</span><button type="button" class="mini" data-ends='{"keep_low_quality":true,"cut_${other}":${comp[`cut_${other}`] ?? 0}}' title="Keep these read bases in the completed sequence (below Q20: more than 1 in 100 may be wrong)">Keep</button>`);
+    else if (cut > 0) parts.push(`<span><s class="cut mono">${cut}</s> ${ab("nt")} trimmed by you</span><button type="button" class="mini" data-ends='{"cut_${k}":0}'>Undo trim</button>`);
     return `<div class="end"><span class="k">${k}′</span>${parts.join("")}</div>`;
   };
+  const quality = r.has_quality && e.keep_low_quality
+    ? `<div class="end"><span class="k">quality</span><span>low-quality ends kept</span><button type="button" class="mini" data-ends='{"keep_low_quality":false,"cut_5":0,"cut_3":0}' title="Leave out the read's low-quality ends (below Q20) again; germline fills in">Leave them out</button></div>`
+    : "";
   return `<div class="seq-editor">
-    ${comp ? `${end("5")}${end("3")}` : ""}
+    ${comp ? `${end("5")}${end("3")}${quality}` : ""}
     <div class="end"><span class="k">bases</span>${fixes.length
       ? `<span>fixed: <span class="mono">${fixes.map((f) => (!f.from ? `${f.pos + 1}ins${f.to}` : !f.to ? `${f.pos + 1}del${f.from}` : `${f.pos + 1}${f.from}>${f.to}`)).join(", ")}</span></span><button type="button" class="mini" data-undo-fix title="Undo the last fixed base">Undo last</button>`
       : `<span class="muted">Click a base of your sequence to fix it or trim the read there; click a germline-filled base to stop filling that end.</span>`}</div>
@@ -1466,8 +1478,8 @@ function mutationsCard({ r, aa_changes, vernier_changed, mutations }) {
   const vernier = r.vernier.length
     ? `<p class="muted" style="font-size:13px">Vernier residues: ${r.vernier.length}, changed from germline: ${vernier_changed.length ? `<span class="mono sev-medium">${esc(vernier_changed.join(" "))}</span>` : "none"}</p>` : "";
   const table = mutations.length
-    ? `<details class="more-table"><summary>All ${plural(mutations.length, "nucleotide mutation")}</summary><div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th${titleAttr("Gene")}>Gene</th><th${titleAttr("Germline pos")}>Germline pos</th><th${titleAttr("Change")}>Change</th><th${titleAttr("Type")}>Type</th><th${titleAttr("Region")}>Region</th><th${titleAttr(r.scheme)}>${esc(r.scheme.toUpperCase())}</th><th${titleAttr("aa")}>aa</th></tr></thead><tbody>
-      ${mutations.map((m) => `<tr><td${titleAttr(m.segment)}>${m.segment}</td><td class="mono">${m.g_pos}</td><td class="mono">${esc(m.change)}</td><td${titleAttr(m.kind)}>${m.kind}</td><td${titleAttr(m.region)}>${m.region}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa)}</td></tr>`).join("")}
+    ? `<details class="more-table"><summary>All ${plural(mutations.length, "nucleotide mutation")}</summary><div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th${titleAttr("Gene")}>Gene</th><th${titleAttr("Germline pos")}>Germline pos</th><th${titleAttr("Change")}>Change</th><th${titleAttr("Type")}>Type</th><th${titleAttr("Region")}>Region</th><th${titleAttr(r.scheme)}>${esc(r.scheme.toUpperCase())}</th><th${titleAttr("aa")}>aa</th>${r.has_quality ? `<th${titleAttr("Q")}>Q</th>` : ""}</tr></thead><tbody>
+      ${mutations.map((m) => `<tr${m.quality < 20 ? ` class="lowq-row"` : ""}><td${titleAttr(m.segment)}>${m.segment}</td><td class="mono">${m.g_pos}</td><td class="mono">${esc(m.change)}</td><td${titleAttr(m.kind)}>${m.kind}</td><td${titleAttr(m.region)}>${m.region}</td><td class="mono">${esc(m.position)}</td><td class="mono">${esc(m.aa)}</td>${r.has_quality ? `<td class="mono">${m.quality ?? "–"}</td>` : ""}</tr>`).join("")}
       </tbody></table></div></details>`
     : `<p class="empty">No mutations relative to the assigned germline.</p>`;
   return `<section class="card"><h3>Somatic mutations ${chainTag(r)}</h3>${rs}${aaList}${vernier}${table}</section>`;

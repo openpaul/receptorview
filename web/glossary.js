@@ -73,6 +73,7 @@ export const GLOSS = {
   insertion: "Nucleotides inserted relative to germline",
   deletion: "Nucleotides deleted relative to germline",
   Completed: "Germline nucleotides added where the read is truncated, to complete the V(D)J",
+  Q: "Quality of the read base (Phred score) from your FASTQ or trace: Q20 means 1 error in 100, Q30 1 in 1000. Below Q20 is low quality.",
   "Germline pos": "Position within the germline gene sequence (1-based)",
   Change: "Germline base > base in your sequence",
   Type: "replacement, silent, insertion or deletion",

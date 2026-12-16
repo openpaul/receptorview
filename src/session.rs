@@ -1,7 +1,7 @@
 //! The page's working state, kept on the WASM side (in the worker): the input records, the
 //! allele choices and the annotations. The page asks for rows, a detail or a download.
 
-use crate::annotate::{annotate_record_with, Annotation, Overrides};
+use crate::annotate::{annotate_record_q, Annotation, Overrides};
 use crate::input::{self, Parsed, Record};
 use crate::structure::{self, Partner};
 use crate::pairing::{self, Manual, Receptor};
@@ -138,7 +138,8 @@ impl Session {
                 dropped.extend(slot.take());
             }
         }
-        let mut a = annotate_record_with(&rec.id, cur.sequence.as_deref().unwrap_or(&rec.sequence), &self.scheme, &use_ov);
+        let quality = Self::quality(rec, &cur);
+        let mut a = annotate_record_q(&rec.id, cur.sequence.as_deref().unwrap_or(&rec.sequence), &self.scheme, &use_ov, quality.as_deref());
         if !dropped.is_empty() {
             a.notes.push(format!("Your choice of {} is not in this germline set, so the best hit is used.", dropped.join(", ")));
         }
@@ -157,6 +158,17 @@ impl Session {
         a.ends = ov.ends.clone();
         a.curation = cur;
         a
+    }
+
+    /// The record's quality for the sequence annotated: the input's, or after the fixed bases
+    /// (which run on the read as it was annotated, perhaps reverse-complemented).
+    fn quality(rec: &Record, cur: &Curation) -> Option<Vec<u8>> {
+        let q = rec.quality.as_deref()?;
+        if cur.sequence.is_none() {
+            return Some(q.to_vec());
+        }
+        let oriented: Vec<u8> = if cur.reversed { q.iter().rev().copied().collect() } else { q.to_vec() };
+        crate::quality::after_fixes(&oriented, cur.fixes.iter().map(|f| (f.pos, f.from.len(), f.to.len())))
     }
 
     fn reannotate(&mut self, i: usize) -> view::Row {
@@ -252,8 +264,12 @@ impl Session {
     /// Replace `len` letters at `pos` of chain `i`'s sequence with `to`, and annotate again.
     pub fn fix_base(&mut self, i: usize, pos: usize, len: usize, to: &str) -> Result<view::Row, String> {
         let a = self.results.get(i).ok_or_else(|| format!("no sequence {i}"))?;
-        let (current, protein) = (a.sequence.clone(), a.input_type == "aa");
-        let fix = self.cur(i).fix(&current, pos, len, to, protein)?;
+        let (current, protein, rev) = (a.sequence.clone(), a.input_type == "aa", a.rev_comp);
+        let cur = self.cur(i);
+        let fix = cur.fix(&current, pos, len, to, protein)?;
+        if cur.fixes.len() == 1 {
+            cur.reversed = rev; // the first fix: the sequence starts from the read as annotated
+        }
         self.touched(i);
         let what = match (fix.from.is_empty(), fix.to.is_empty()) {
             (true, _) => format!("insertion at {}", pos + 1),

@@ -80,6 +80,7 @@ pub(super) fn mutations(out: &mut Annotation, q: &[u8], v: &GeneHit, j: Option<&
                         position: pos_at(out, k),
                         region,
                         aa_change,
+                        quality: None,
                     });
                 }
                 (Some(a), None) => {
@@ -88,14 +89,14 @@ pub(super) fn mutations(out: &mut Annotation, q: &[u8], v: &GeneHit, j: Option<&
                         shm.insertions += 1;
                     }
                     let k = aa_idx(a);
-                    muts.push(Mutation { segment: seg, q_pos: a as i64, g_pos: 0, from: '-', to: q[a] as char, kind: 'I', region: region_at(out, k), position: pos_at(out, k), aa_change: String::new() });
+                    muts.push(Mutation { segment: seg, q_pos: a as i64, g_pos: 0, from: '-', to: q[a] as char, kind: 'I', region: region_at(out, k), position: pos_at(out, k), aa_change: String::new(), quality: None });
                 }
                 (None, Some(b)) => {
                     if seg == 'V' {
                         shm.deletions += 1;
                     }
                     let k = aa_idx(last_q);
-                    muts.push(Mutation { segment: seg, q_pos: -1, g_pos: b + 1, from: allele.seq[b] as char, to: '-', kind: 'D', region: region_at(out, k), position: pos_at(out, k), aa_change: String::new() });
+                    muts.push(Mutation { segment: seg, q_pos: -1, g_pos: b + 1, from: allele.seq[b] as char, to: '-', kind: 'D', region: region_at(out, k), position: pos_at(out, k), aa_change: String::new(), quality: None });
                 }
                 _ => {}
             }

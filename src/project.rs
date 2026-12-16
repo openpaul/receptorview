@@ -38,6 +38,9 @@ pub struct ProjectRecord {
     pub sequence: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub meta: BTreeMap<String, String>,
+    /// per-base quality as Phred+33 text (FASTQ, Sanger trace)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
     #[serde(default, skip_serializing_if = "Overrides::is_empty")]
     pub alleles: Overrides,
     #[serde(default, skip_serializing_if = "Curation::is_empty")]
@@ -101,6 +104,7 @@ impl Session {
                     id: r.id.clone(),
                     sequence: r.sequence.clone(),
                     meta: r.meta.clone(),
+                    quality: r.quality.as_deref().map(crate::quality::to_phred33),
                     alleles: ov.clone(),
                     curation: self.curation.get(k).cloned().unwrap_or_default(),
                 })
@@ -115,7 +119,15 @@ impl Session {
     /// Replace the session with a project's input and choices (annotate afterwards).
     pub fn load_project(&mut self, p: Project) {
         self.curation = p.records.iter().map(|r| r.curation.clone()).collect();
-        let records: Vec<_> = p.records.into_iter().map(|r| (Record { id: r.id, sequence: r.sequence, meta: r.meta }, r.alleles)).collect();
+        let records: Vec<_> = p
+            .records
+            .into_iter()
+            .map(|r| {
+                // scores that don't fit the sequence are dropped rather than misplaced
+                let quality = r.quality.and_then(|q| crate::quality::from_phred33(&q).ok()).filter(|q| q.len() == r.sequence.len());
+                (Record { id: r.id, sequence: r.sequence, meta: r.meta, quality }, r.alleles)
+            })
+            .collect();
         // The same sequences (undo, redo): keep the old results until the page has annotated
         // each chain again, so it can do the one on screen first (`Session::refresh`).
         let same = records.len() == self.records.len()

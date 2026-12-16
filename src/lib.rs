@@ -13,6 +13,7 @@ pub mod pairing;
 pub mod project;
 pub mod curation;
 pub mod props;
+pub mod quality;
 pub mod refs;
 pub mod seq;
 pub mod session;

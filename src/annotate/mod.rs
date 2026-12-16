@@ -110,6 +110,9 @@ pub struct Mutation {
     pub region: String,
     pub position: String,
     pub aa_change: String,
+    /// quality of the read base (FASTQ, Sanger trace); `quality::FIXED` for a base fixed by hand
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,9 +158,12 @@ pub struct Completion {
     /// The read part before the user's cuts (read coordinates, end-exclusive)
     pub read_from: usize,
     pub read_to: usize,
-    /// Read bases cut by the user at each end (as applied: at least 30 nt stay)
+    /// Read bases cut at each end, by the user or for low quality (as applied: at least 30 nt stay)
     pub cut_5: usize,
     pub cut_3: usize,
+    /// Of those, cut for low quality (all of the end's cut, or 0 when the user's cut is longer)
+    pub low_quality_5: usize,
+    pub low_quality_3: usize,
     /// Per residue of `aa`: filled in from germline (true) or present in the read (false)
     pub filled: Vec<bool>,
     /// The numbered variable domain within `aa` (end-exclusive)
@@ -235,6 +241,13 @@ pub struct Annotation {
     /// the read as it was input, when bases were fixed
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original_sequence: Option<String>,
+    /// Phred score per base of `sequence` (oriented like it); `quality::FIXED` for bases fixed
+    /// by hand
+    #[serde(skip)]
+    pub quality: Option<Vec<u8>>,
+    /// the input had per-base quality (the page offers to keep or leave out low-quality ends)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_quality: bool,
     pub input_type: String,
     pub sequence: String,
     pub rev_comp: bool,
@@ -326,6 +339,9 @@ pub struct Ends {
     pub cut_5: usize,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cut_3: usize,
+    /// keep the read's low-quality ends (by default they are cut, and germline fills in)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_low_quality: bool,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -349,6 +365,12 @@ pub fn annotate_record(id: &str, raw: &str, scheme_name: &str) -> Annotation {
 }
 
 pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrides) -> Annotation {
+    annotate_record_q(id, raw, scheme_name, ov, None)
+}
+
+/// Like `annotate_record_with`, with the read's per-base quality (one score per letter of
+/// `raw`; ignored for protein, or when it doesn't fit).
+pub fn annotate_record_q(id: &str, raw: &str, scheme_name: &str, ov: &Overrides, quality: Option<&[u8]>) -> Annotation {
     let (seq, kind) = clean(raw);
     let mut out = Annotation { id: id.to_string(), reference: refs().info.label(), ..Default::default() };
     let scheme: Scheme = scheme_name.parse().unwrap_or(Scheme::IMGT);
@@ -359,7 +381,10 @@ pub fn annotate_record_with(id: &str, raw: &str, scheme_name: &str, ov: &Overrid
     }
     match kind {
         Kind::Protein => annotate_protein(out, seq, scheme, ov),
-        Kind::Nucleotide => annotate_nt(out, seq, scheme, ov),
+        Kind::Nucleotide => {
+            let quality = quality.filter(|q| q.len() == seq.len());
+            annotate_nt(out, seq, scheme, ov, quality)
+        }
     }
 }
 
@@ -469,13 +494,26 @@ fn protein_mutations(out: &mut Annotation, q: &[u8], v: &GeneHit, j: Option<&Gen
     out.shm = Some(shm);
 }
 
-fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides) -> Annotation {
+fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides, quality: Option<&[u8]>) -> Annotation {
     out.input_type = "nt".into();
     let r = refs();
     // the gene calls: nearly all the time, and the same for any numbering scheme
     let calls::NtCalls { q, rev_comp, v, j, d, c, unsure } = calls::nt(&seq, ov);
     out.rev_comp = rev_comp;
     out.sequence = String::from_utf8_lossy(&q).into_owned();
+    out.quality = quality.map(|x| if rev_comp { x.iter().rev().copied().collect() } else { x.to_vec() });
+    out.has_quality = out.quality.is_some();
+    // the good part by quality; a read without a good stretch of 30 nt is left whole
+    let good = out.quality.as_deref().map(crate::quality::good_part).filter(|(a, b)| b - a >= 30);
+    if let Some(qs) = out.quality.as_deref() {
+        let s = crate::quality::summary(qs);
+        if !s.is_empty() {
+            out.notes.push(format!(
+                "Base quality: {s}.{}",
+                if good.is_none() { " No stretch of good quality: the read is used as it is." } else { "" }
+            ));
+        }
+    }
 
     let Some(v) = v else {
         out.error = Some(match &ov.v {
@@ -567,7 +605,7 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     let chains: Vec<Chain> = chain_of(&locus).into_iter().collect();
     let chains = if chains.is_empty() { ALL_CHAINS.to_vec() } else { chains };
     // complete the V(D)J from germline first and number that, so fragments get full numbering
-    let mut completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]), &ov.ends);
+    let mut completed = complete(&q, &v, j.as_ref(), v_allele, j.as_ref().map(|j| &r.alleles[j.allele]), &ov.ends, good);
     let off_nt = frame as i64 - completed.as_ref().map_or(0, |c| c.trimmed_5prime as i64) + completed.as_ref().map_or(0, |c| c.added_5prime as i64);
     if off_nt % 3 == 0 && completed.is_some() {
         finish_numbering(&mut out, &chains, scheme, Some(frame), completed.as_mut(), off_nt / 3);
@@ -606,6 +644,20 @@ fn annotate_nt(mut out: Annotation, seq: Vec<u8>, scheme: Scheme, ov: &Overrides
     };
 
     mutations::mutations(&mut out, &q, &v, j.as_ref(), &gmap);
+    if let Some(qs) = out.quality.as_deref() {
+        for m in out.mutations.iter_mut().filter(|m| m.q_pos >= 0) {
+            m.quality = qs.get(m.q_pos as usize).copied();
+        }
+        let low = out.mutations.iter().filter(|m| m.quality.is_some_and(|x| x < crate::quality::LOW)).count();
+        if low > 0 {
+            out.notes.push(format!(
+                "{low} of the {} mutations {} at bases below Q{}: check them in the trace or read before trusting them.",
+                out.mutations.len(),
+                if low == 1 { "is" } else { "are" },
+                crate::quality::LOW
+            ));
+        }
+    }
     out.alignment = cols;
 
     let (germ_nt, germ_aa) = complete::germline_reverted(&out.alignment, &v, j.as_ref());

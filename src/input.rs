@@ -1,5 +1,6 @@
-//! Turn pasted text and opened files into records: FASTA, CSV/TSV (pasted from Excel or an
-//! AIRR file), spreadsheets and Sanger traces. Tables are read by column name, or by content.
+//! Turn pasted text and opened files into records: FASTA, FASTQ, CSV/TSV (pasted from Excel
+//! or an AIRR file), spreadsheets and Sanger traces. Tables are read by column name, or by
+//! content. FASTQ and traces keep their per-base quality.
 
 use crate::formats;
 use std::collections::BTreeMap;
@@ -10,6 +11,8 @@ pub struct Record {
     pub sequence: String,
     /// cell_id, clone_id, input_locus, sample
     pub meta: BTreeMap<String, String>,
+    /// Phred score per base of `sequence` (FASTQ, Sanger trace)
+    pub quality: Option<Vec<u8>>,
 }
 
 /// Records plus a one-line description of what was read ("TSV: 12 rows, sequence column …").
@@ -30,12 +33,71 @@ const LOCUS_COLS: [&str; 2] = ["locus", "chain"];
 /// the input's own gene calls, kept to compare with ours
 const CALL_COLS: [(&str, &str); 3] = [("input_v_call", "v_call"), ("input_d_call", "d_call"), ("input_j_call", "j_call")];
 
-/// Text from the text box: a table if the first line is a header row, else FASTA.
+/// Text from the text box: a table if the first line is a header row, FASTQ if it starts
+/// with `@`, else FASTA.
 pub fn parse_text(text: &str) -> Parsed {
     match sniff_table(text) {
         Some(d) => rows_to_records(&parse_delimited(text, d), if d == '\t' { "TSV" } else { "CSV" }),
+        None if is_fastq(text) => match fastq(text) {
+            Ok(records) => Parsed { info: format!("FASTQ: {}", count(records.len(), "read")), records },
+            Err(e) => Parsed { records: vec![], info: format!("FASTQ: {e}") },
+        },
         None => Parsed { records: fasta(text), info: String::new() },
     }
+}
+
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// FASTQ: the first line that isn't empty starts with `@`.
+fn is_fastq(text: &str) -> bool {
+    text.lines().find(|l| !l.trim().is_empty()).is_some_and(|l| l.trim_start().starts_with('@'))
+}
+
+/// FASTQ records (Phred+33), also wrapped over several lines; FASTA records (`>`) may be mixed
+/// in (the text box shows reads without quality so). Quality lines are read by length, so
+/// they may start with `@` or `>`.
+fn fastq(text: &str) -> Result<Vec<Record>, String> {
+    let mut lines = text.lines().map(str::trim).enumerate().peekable();
+    let mut out = Vec::new();
+    while let Some((n, line)) = lines.next() {
+        if line.is_empty() {
+            continue;
+        }
+        let (fasta, id) = match (line.strip_prefix('@'), line.strip_prefix('>')) {
+            (Some(id), _) => (false, id),
+            (_, Some(id)) => (true, id),
+            _ => return Err(format!("line {}: expected a read header starting with @", n + 1)),
+        };
+        let id = if id.trim().is_empty() { format!("read_{}", out.len() + 1) } else { id.trim().to_string() };
+        let mut sequence = String::new();
+        while let Some((_, l)) = lines.next_if(|(_, l)| !l.starts_with('+') && !l.starts_with('@') && !l.starts_with('>')) {
+            sequence.push_str(l);
+        }
+        if fasta {
+            out.push(Record { id, sequence, ..Default::default() });
+            continue;
+        }
+        if lines.next_if(|(_, l)| l.starts_with('+')).is_none() {
+            return Err(format!("read “{id}”: no “+” line after the sequence"));
+        }
+        let mut qual = String::new();
+        while qual.len() < sequence.len() {
+            match lines.next() {
+                Some((_, l)) => qual.push_str(l),
+                None => break,
+            }
+        }
+        if qual.len() != sequence.len() {
+            return Err(format!("read “{id}”: {} bases but {} quality scores", sequence.len(), qual.len()));
+        }
+        let quality = crate::quality::from_phred33(&qual).map_err(|e| format!("read “{id}”: {e}"))?;
+        if !sequence.is_empty() {
+            out.push(Record { id, sequence, meta: BTreeMap::new(), quality: Some(quality) });
+        }
+    }
+    Ok(out)
 }
 
 /// An opened or dropped file, by extension and then by content.
@@ -44,11 +106,19 @@ pub fn read_file(name: &str, bytes: &[u8]) -> Result<Parsed, String> {
     match ext.as_str() {
         "xlsx" | "xls" | "xlsm" | "ods" => Ok(rows_to_records(&formats::read_spreadsheet(bytes)?, name)),
         "ab1" | "abi" | "ab!" => {
-            let (sample, sequence) = formats::read_ab1(bytes)?;
+            let (sample, sequence, quality) = formats::read_ab1(bytes)?;
             let id = name.rsplit_once('.').map_or(name, |x| x.0).to_string();
-            let info = format!("{name}: Sanger trace, {} base calls", sequence.len());
+            let info = format!(
+                "{name}: Sanger trace, {} base calls{}",
+                sequence.len(),
+                quality.as_deref().map_or(" (no quality scores)".into(), |q| format!(", {}", crate::quality::summary(q)))
+            );
             let meta = BTreeMap::from([("sample".to_string(), sample)]);
-            Ok(Parsed { records: vec![Record { id, sequence, meta }], info })
+            Ok(Parsed { records: vec![Record { id, sequence, meta, quality }], info })
+        }
+        "fastq" | "fq" => {
+            let records = fastq(&String::from_utf8_lossy(bytes))?;
+            Ok(Parsed { info: format!("{name}: {}", count(records.len(), "read")), records })
         }
         _ => {
             let text = String::from_utf8_lossy(bytes);
@@ -59,6 +129,10 @@ pub fn read_file(name: &str, bytes: &[u8]) -> Result<Parsed, String> {
             };
             Ok(match delim {
                 Some(d) => rows_to_records(&parse_delimited(&text, d), name),
+                None if is_fastq(&text) => {
+                    let records = fastq(&text)?;
+                    Parsed { info: format!("{name}: {}", count(records.len(), "read")), records }
+                }
                 None => {
                     let records = fasta(&text);
                     let info = format!("{name}: {} sequence{}", records.len(), if records.len() == 1 { "" } else { "s" });
@@ -73,13 +147,20 @@ pub fn read_file(name: &str, bytes: &[u8]) -> Result<Parsed, String> {
 fn fasta(text: &str) -> Vec<Record> {
     crate::seq::parse_fasta(text)
         .into_iter()
-        .map(|(id, sequence)| Record { id, sequence, meta: BTreeMap::new() })
+        .map(|(id, sequence)| Record { id, sequence, ..Default::default() })
         .collect()
 }
 
-/// Records as FASTA (to show opened files in the text box).
+/// Records as FASTA, or FASTQ for those with quality (to show opened files in the text box;
+/// `parse_text` reads it back with the scores).
 pub fn to_fasta(records: &[Record]) -> String {
-    records.iter().map(|r| format!(">{}\n{}\n", r.id, r.sequence)).collect()
+    records
+        .iter()
+        .map(|r| match &r.quality {
+            Some(q) => format!("@{}\n{}\n+\n{}\n", r.id, r.sequence, crate::quality::to_phred33(q)),
+            None => format!(">{}\n{}\n", r.id, r.sequence),
+        })
+        .collect()
 }
 
 /// Minimal RFC 4180 CSV/TSV reader: quoted fields, doubled quotes, CRLF; blank rows dropped.
@@ -129,7 +210,7 @@ pub fn parse_delimited(text: &str, delim: char) -> Vec<Vec<String>> {
 /// The delimiter, if the text's first line is a header row naming a sequence or ID column.
 pub fn sniff_table(text: &str) -> Option<char> {
     let first = text.trim_start().lines().next().unwrap_or("");
-    if first.starts_with('>') {
+    if first.starts_with('>') || first.starts_with('@') {
         return None;
     }
     ['\t', ',', ';'].into_iter().find(|&d| {
@@ -196,7 +277,7 @@ pub fn rows_to_records(rows: &[Vec<String>], source: &str) -> Parsed {
                 .iter()
                 .filter_map(|(k, c)| c.map(|c| cell(r, c)).filter(|v| !v.is_empty()).map(|v| (k.to_string(), v.to_string())))
                 .collect();
-            Some(Record { id, sequence, meta })
+            Some(Record { id, sequence, meta, quality: None })
         })
         .collect();
     let mut cols = vec![format!("sequence column “{}”", header[seq_col])];
@@ -254,6 +335,25 @@ mod tests {
         let p = rows_to_records(&rows, "sheet");
         assert_eq!(p.records[0].id, "mAb1");
         assert_eq!(p.records[0].sequence, format!("{SEQ}{SEQ}"));
+    }
+
+    #[test]
+    fn fastq_reads() {
+        let text = format!("@r1 desc\n{SEQ}\n+r1 desc\n{}\n\n@r2\nACG\nT\n+\n@@\n>!\n", "I".repeat(SEQ.len()));
+        let p = parse_text(&text);
+        assert_eq!(p.info, "FASTQ: 2 reads");
+        assert_eq!(p.records[0].id, "r1 desc");
+        assert_eq!(p.records[0].quality.as_deref().unwrap(), vec![40; SEQ.len()].as_slice());
+        // wrapped, and a quality line starting with @ or >
+        assert_eq!(p.records[1].sequence, "ACGT");
+        assert_eq!(p.records[1].quality.as_deref().unwrap(), &[31, 31, 29, 0]);
+        // what the text box shows reads back the same, with FASTA records mixed in
+        let mut recs = p.records.clone();
+        recs.push(Record { id: "plain".into(), sequence: SEQ.into(), ..Default::default() });
+        assert_eq!(parse_text(&to_fasta(&recs)).records, recs);
+        assert!(parse_text("@r\nACGT\n+\nII\n").info.contains("4 bases but 2 quality scores"));
+        assert!(read_file("x.fq", b"@r\nACGT\nIIII\n").is_err());
+        assert_eq!(read_file("x.txt", format!("@a\n{SEQ}\n+\n{}\n", "5".repeat(SEQ.len())).as_bytes()).unwrap().records[0].quality.as_ref().unwrap()[0], 20);
     }
 
     #[test]

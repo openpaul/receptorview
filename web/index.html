@@ -19,7 +19,7 @@
     </div>
     <span class="tb-sep" aria-hidden="true"></span>
     <div class="tb-group" role="group" aria-label="File">
-      <label class="tb-btn" title="Open sequences (FASTA, CSV/TSV, Excel, AIRR, .ab1) or a saved project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span><input type="file" id="tb-open" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi,.json"></label>
+      <label class="tb-btn" title="Open sequences (FASTA, FASTQ, CSV/TSV, Excel, AIRR, .ab1; also gzipped) or a saved project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span><input type="file" id="tb-open" multiple accept=".fa,.fasta,.fas,.fna,.fastq,.fq,.gz,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi,.json"></label>
       <button type="button" id="proj-save" class="tb-btn" title="Download the sequences, your choices and the settings as one project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span>Save</span></button>
       <button type="button" id="show-input" class="tb-btn" title="Show or hide the input: paste or open more sequences"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg><span>Input</span></button>
     </div>
@@ -130,10 +130,10 @@
           <button type="button" data-example="all" class="link">all three</button>
         </div>
       </div>
-      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop files anywhere on this card: FASTA, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1."></textarea>
+      <textarea id="seq" spellcheck="false" placeholder=">my_antibody&#10;GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTC…&#10;&#10;Paste here, or drop files anywhere on this card: FASTA, FASTQ, CSV/TSV, Excel, AIRR TSV/Parquet, Sanger .ab1."></textarea>
       <div class="controls">
         <label class="file">
-          <input type="file" id="file" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi">
+          <input type="file" id="file" multiple accept=".fa,.fasta,.fas,.fna,.fastq,.fq,.gz,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi">
           Open files…
         </label>
         <span class="spacer"></span>
@@ -144,7 +144,7 @@
       <section id="detail"></section>
     </main>
   </div>
-  <div class="drop-overlay" id="drop-overlay">Drop FASTA, CSV/TSV, Excel, AIRR or .ab1 files</div>
+  <div class="drop-overlay" id="drop-overlay">Drop FASTA, FASTQ, CSV/TSV, Excel, AIRR or .ab1 files</div>
 
     <dialog id="ref-panel" class="card" aria-labelledby="ref-panel-title">
       <div class="section-head"><h2 id="ref-panel-title">Use your own germline set</h2>

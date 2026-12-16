@@ -80,6 +80,10 @@ pub struct Curation {
     pub sequence: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<Fix>,
+    /// `sequence` runs against the input record (it was reverse-complemented for annotation):
+    /// the record's quality scores are read backwards for it
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reversed: bool,
 }
 
 fn is_new(s: &Status) -> bool {
@@ -119,7 +123,9 @@ impl Curation {
     pub fn undo_fix(&mut self) -> Option<Fix> {
         let f = self.fixes.pop()?;
         let seq = self.sequence.take()?;
-        if !self.fixes.is_empty() {
+        if self.fixes.is_empty() {
+            self.reversed = false;
+        } else {
             self.sequence = Some(format!("{}{}{}", &seq[..f.pos], f.from, &seq[f.pos + f.to.len()..]));
         }
         Some(f)
@@ -158,6 +164,9 @@ impl Curation {
         }
         if e.no_fill_3 {
             out.push("3' not filled".into());
+        }
+        if e.keep_low_quality {
+            out.push("low-quality ends kept".into());
         }
         out.join("; ")
     }

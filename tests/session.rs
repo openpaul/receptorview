@@ -25,8 +25,8 @@ fn annotated(text: &str) -> Session {
     let mut s = Session { scheme: "imgt".into(), ..Default::default() };
     s.set_input(input::parse_text(text));
     let n = s.records.len();
-    s.annotate_range(0, 2, "imgt");
-    s.annotate_range(2, n, "imgt");
+    s.annotate_range(0, n.min(2), "imgt");
+    s.annotate_range(n.min(2), n, "imgt");
     s
 }
 
@@ -425,4 +425,51 @@ fn alignment_marks_cdr3_differences_from_imgt() {
     assert_eq!(cells, 6, "two residues, three bases each");
     assert_eq!(name, "Kabat");
     assert!(tip.unwrap().as_str().unwrap().starts_with("In the IMGT CDR3"));
+}
+
+#[test]
+fn fastq_quality_trims_ends_and_follows_the_read() {
+    use receptorview::annotate::Ends;
+    use receptorview::quality::{to_phred33, FIXED};
+    use receptorview::seq::revcomp;
+    let heavy = input::parse_text(&examples()).records[0].sequence.clone();
+    let clean = annotated(&heavy).results[0].completed.as_ref().unwrap().nt.clone();
+    // two mutations in a poor 5' stretch of the read (inside V)
+    let mut read = heavy.clone().into_bytes();
+    for k in [5, 10] {
+        read[k] = if read[k] == b'A' { b'C' } else { b'A' };
+    }
+    let mut qual = vec![5u8; 15];
+    qual.resize(read.len(), 38);
+    let fwd = format!("@h\n{}\n+\n{}\n", String::from_utf8_lossy(&read), to_phred33(&qual));
+    let rev_q: Vec<u8> = qual.iter().rev().copied().collect();
+    let rev = format!("@h\n{}\n+\n{}\n", String::from_utf8_lossy(&revcomp(&read)), to_phred33(&rev_q));
+    for (text, reversed) in [(fwd, false), (rev, true)] {
+        let mut s = annotated(&text);
+        let a = s.results[0].clone();
+        assert_eq!(a.rev_comp, reversed);
+        assert_eq!(a.quality.as_deref().unwrap()[..15], [5; 15], "quality follows the strand");
+        let c = a.completed.clone().unwrap();
+        assert!(c.low_quality_5 > 0 && c.low_quality_3 == 0, "{c:?}");
+        // the poor bases are left out and germline fills in: as if the read had no mutations
+        assert_eq!(c.nt, clean);
+        let low: Vec<_> = a.mutations.iter().filter(|m| m.quality == Some(5)).map(|m| m.q_pos).collect();
+        assert_eq!(low, [5, 10]);
+        assert!(a.notes.iter().any(|n| n.starts_with("2 of the 16 mutations are at bases below Q20")), "{:?}", a.notes);
+        // a fixed base gets no score of its own, the others stay in place
+        s.fix_base(0, 20, 1, if a.sequence.as_bytes()[20] == b'A' { "C" } else { "A" }).unwrap();
+        let q = s.results[0].quality.clone().unwrap();
+        assert_eq!((q[14], q[15], q[20]), (5, 38, FIXED));
+        assert_eq!(s.results[0].completed.as_ref().unwrap().low_quality_5, c.low_quality_5);
+        // keeping the poor ends puts the read's bases (and mutations) back
+        s.set_ends(0, Ends { keep_low_quality: true, ..Default::default() }).unwrap();
+        let c = s.results[0].completed.as_ref().unwrap();
+        assert_eq!((c.cut_5, c.low_quality_5), (0, 0));
+        assert_ne!(c.nt, clean);
+        // and the project (save, undo) keeps the scores
+        let p = serde_json::to_string(&s.to_project("x")).unwrap();
+        let mut t = Session::default();
+        t.load_project(serde_json::from_str(&p).unwrap());
+        assert_eq!(t.records[0].0.quality, s.records[0].0.quality);
+    }
 }

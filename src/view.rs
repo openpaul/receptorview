@@ -219,6 +219,9 @@ pub struct MutationRow {
     pub region: &'static str,
     pub position: String,
     pub aa: String,
+    /// Phred score of the read base, when the input had quality (FASTQ, trace); not for fixed bases
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
 }
 
 #[derive(Debug, Serialize)]
@@ -302,6 +305,7 @@ fn mutation_row(m: &Mutation) -> MutationRow {
         segment: m.segment,
         g_pos: if m.g_pos > 0 { m.g_pos.to_string() } else { String::new() },
         change: format!("{}>{}", m.from, m.to),
+        quality: m.quality.filter(|&x| x != crate::quality::FIXED),
         kind: match m.kind {
             'R' => "replacement",
             'S' => "silent",
@@ -487,6 +491,8 @@ struct Col {
     region: Option<String>,
     aa: Option<char>,
     aa_filled: bool,
+    /// quality of the read base (FASTQ, trace)
+    qual: Option<u8>,
 }
 
 /// Nucleotide read: codon-aligned read and germline, with regions, numbering and gene track.
@@ -539,6 +545,10 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
         }
     };
 
+    // per-base quality of read bases (filled and deleted columns have none)
+    let qual_at = |i: i64| -> Option<u8> { r.quality.as_ref()?.get(usize::try_from(i).ok()?).copied() };
+    let low_q_cut = |end: char| c5.is_some_and(|c| if end == '5' { c.low_quality_5 > 0 } else { c.low_quality_3 > 0 });
+
     let mut last_q = -1i64;
     let mut cols: Vec<Col> = Vec::new();
     let sources = fill5
@@ -575,6 +585,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                     region,
                     aa: c5.aa.as_bytes().get(s).map(|&b| b as char),
                     aa_filled: c5.filled.get(s).copied().unwrap_or(false),
+                    qual: qual_at(c.i),
                 }
             }
             _ => {
@@ -595,6 +606,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                     region: region_nt,
                     aa: if k >= 0 { raa.get(k as usize).map(|&b| b as char) } else { None },
                     aa_filled: false,
+                    qual: qual_at(c.i),
                 }
             }
         };
@@ -698,7 +710,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 // nucleotides
                 let mutation = if m.i >= 0 { mut_by_q.get(&m.i) } else { None };
                 let flank = matches!(m.s, '5' | '3' | 'A');
-                let q_cls = if m.filled {
+                let mut q_cls = if m.filled {
                     "filled".to_string()
                 } else if m.cut {
                     "cut".to_string()
@@ -709,13 +721,23 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 } else {
                     String::new()
                 };
+                let low = m.qual.is_some_and(|x| x < crate::quality::LOW);
+                if low && !m.filled {
+                    q_cls.push_str(" lowq");
+                }
+                let q_note = match m.qual {
+                    Some(crate::quality::FIXED) => " · fixed by you".to_string(),
+                    Some(x) => format!(" · Q{x}{}", if low { " (low quality)" } else { "" }),
+                    None => String::new(),
+                };
                 let title = if m.filled {
                     "from germline: not in the read (completed sequence)".to_string()
                 } else if m.cut {
-                    format!("query {} · cut by you: not in the completed sequence", m.i + 1)
+                    let why = if m.end.is_some_and(low_q_cut) { "low-quality end" } else { "cut by you" };
+                    format!("query {}{q_note} · {why}: not in the completed sequence", m.i + 1)
                 } else if m.i >= 0 {
                     format!(
-                        "query {}{}",
+                        "query {}{}{q_note}",
                         m.i + 1,
                         mutation.map_or(String::new(), |x| format!(
                             " · {}>{} ({}){}",
