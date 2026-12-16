@@ -406,3 +406,23 @@ fn status_changes_keep_the_pairing() {
     assert_eq!(kept, fresh);
     assert!(kept.as_array().unwrap().iter().any(|r| r["status"] != "new"), "{kept}");
 }
+
+/// With Kabat the alignment marks where its CDR3 and the IMGT CDR3 (shown and exported)
+/// differ: for the heavy chain the two residues before Kabat 95; with IMGT nothing.
+#[test]
+fn alignment_marks_cdr3_differences_from_imgt() {
+    let mut s = annotated(&examples());
+    let marked = |s: &Session| {
+        let d: Value = serde_json::from_str(&s.detail(0, 120, Partner::Auto).unwrap()).unwrap();
+        let cells: Vec<Value> = d["alignment"]["blocks"].as_array().unwrap().iter().flat_map(|b| b.as_array().unwrap().iter().flat_map(|row| row["cells"].as_array().unwrap().clone())).collect();
+        let n = cells.iter().filter(|c| c["c"].as_str().is_some_and(|c| c.contains("cdr3-diff"))).count();
+        (n, d["alignment"]["cdr3_differs"].clone(), cells.iter().find(|c| c["c"].as_str().is_some_and(|c| c.contains("cdr3-diff"))).map(|c| c["h"].clone()))
+    };
+    assert_eq!(marked(&s).0, 0);
+    let n = s.records.len();
+    s.annotate_range(0, n, "kabat");
+    let (cells, name, tip) = marked(&s);
+    assert_eq!(cells, 6, "two residues, three bases each");
+    assert_eq!(name, "Kabat");
+    assert!(tip.unwrap().as_str().unwrap().starts_with("In the IMGT CDR3"));
+}

@@ -221,6 +221,7 @@ pub(super) fn finish_numbering(out: &mut Annotation, chains: &[Chain], scheme: S
         if b > a {
             out.junction_aa = Some(src_aa[a..=b].to_string());
             out.cdr3_aa = Some(src_aa[a + 1..b].to_string());
+            out.cdr3_imgt = Some((a + 1, b));
             if let (Some(na), Some(nb)) = (src_nt_of(a), src_nt_of(b)) {
                 out.junction = src_nt.get(na..nb + 3).map(str::to_string);
                 out.cdr3 = src_nt.get(na + 3..nb).map(str::to_string);

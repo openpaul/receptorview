@@ -1297,6 +1297,7 @@ function alignmentCard({ r, alignment: a }) {
       <span><i style="background:var(--cdr1)"></i>${ab("CDR1")}</span>
       <span><i style="background:var(--cdr2)"></i>${ab("CDR2")}</span>
       <span><i style="background:var(--cdr3)"></i>${ab("CDR3")}</span>
+      ${a.cdr3_differs ? `<span title="CDR3 shown and exported is IMGT's, as AIRR defines it; the region track follows ${esc(a.cdr3_differs)}"><i class="cdr3-diff"></i>CDR3 in ${esc(a.cdr3_differs)} or IMGT only</span>` : ""}
       ${a.vernier ? `<span><u class="vernier-key">X</u> ${ab("Vernier", "Vernier residue")}</span>` : ""}
       <span>“.” = identical to germline</span>
       ${filled.length ? `<span><span class="filled mono">acg</span> = from germline, not in the read (${filled.join(", ").replace(/ nt /g, ` ${ab("nt")} `)})</span>` : ""}

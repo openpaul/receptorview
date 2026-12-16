@@ -267,6 +267,11 @@ pub struct Annotation {
     pub junction_filled: usize,
     pub cdr3: Option<String>,
     pub cdr3_aa: Option<String>,
+    /// The IMGT CDR3 as residues `start..end` of the numbered protein (the germline-completed
+    /// one when `completed` has a numbering, else the read): for marking in the alignment
+    /// where the chosen scheme's CDR3 differs from it.
+    #[serde(skip)]
+    pub cdr3_imgt: Option<(usize, usize)>,
     pub alignment: Vec<Column>,
     pub germline_aa: Vec<Option<char>>,
     pub mutations: Vec<Mutation>,

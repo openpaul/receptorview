@@ -65,6 +65,10 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **Productivity:** frame, stop codons, conserved Cys104 and Trp/Phe118.
 - **Alignment view:** codon-aligned nucleotides and amino acids for read and germline, with
   replacement/silent/indel colouring, regions, gene track and Vernier underlines.
+  The region track follows the chosen scheme, but the CDR3 shown and exported is always
+  IMGT's (AIRR). With another scheme, residues in only one of the two CDR3s are hatched,
+  with a tooltip and a legend entry (`cdr3_differs` in view.rs; `Annotation.cdr3_imgt`).
+  For heavy chains under Kabat/Chothia that is the two residues before Kabat 95.
 - **Somatic hypermutation:** frequency in nt and aa; replacement/silent counts in CDRs vs
   FRs; indels; a mutation table; Vernier residues changed from germline.
 - **Completion (10x truncation):** germline fills only bases the read really lacks;

@@ -143,6 +143,37 @@ pub struct AlignmentView {
     pub hydropathy: Vec<f64>,
     pub charge: Vec<f64>,
     pub vernier: bool,
+    /// the scheme's name when its CDR3 and the IMGT CDR3 differ here (cells marked `cdr3-diff`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cdr3_differs: Option<String>,
+}
+
+/// The chosen scheme's name, as the page writes it.
+fn scheme_name(s: &str) -> String {
+    match s {
+        "aho" => "AHo".into(),
+        "imgt" => "IMGT".into(),
+        s => s[..1].to_uppercase() + &s[1..],
+    }
+}
+
+/// Whether residue `k` (numbered-protein coordinates) is in the CDR3 of one definition only:
+/// the chosen scheme's (`in_scheme`) or IMGT's (what is shown as CDR3 and exported). Returns
+/// the tooltip for it.
+fn cdr3_differs(r: &Annotation, k: i64, in_scheme: bool) -> Option<String> {
+    let (a, b) = r.cdr3_imgt?;
+    if r.scheme == "imgt" || k < 0 {
+        return None;
+    }
+    let in_imgt = (a..b).contains(&(k as usize));
+    let name = scheme_name(&r.scheme);
+    (in_imgt != in_scheme).then(|| {
+        if in_imgt {
+            format!("In the IMGT CDR3 (the CDR3 shown and exported, as AIRR defines it), not in the {name} CDR3")
+        } else {
+            format!("In the {name} CDR3, not in the IMGT CDR3 (the CDR3 shown and exported, as AIRR defines it)")
+        }
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -383,6 +414,7 @@ fn numbered(r: &Annotation) -> Option<AlignmentView> {
     let vern: HashSet<usize> = r.vernier.iter().copied().collect();
     let aa = r.aa.as_bytes();
     let scheme = r.scheme.to_uppercase();
+    let mut differs = false;
     let blocks = (0..aa.len())
         .step_by(60)
         .map(|start| {
@@ -408,6 +440,11 @@ fn numbered(r: &Annotation) -> Option<AlignmentView> {
                         c.c.push_str(" vernier");
                     }
                     c.h = format!("{}{}", n.map_or("", |n| n.position.as_str()), if vern.contains(k) { " · Vernier residue" } else { "" });
+                    if let Some(why) = n.and_then(|n| cdr3_differs(r, *k as i64, n.region == "cdr3")) {
+                        c.c.push_str(" cdr3-diff");
+                        c.h = format!("{} · {why}", c.h);
+                        differs = true;
+                    }
                     c.r = Some(*k);
                     c
                 })
@@ -424,6 +461,7 @@ fn numbered(r: &Annotation) -> Option<AlignmentView> {
         charge: aa.iter().map(|&a| crate::props::charge(&[a], 7.0) - crate::props::charge(&[], 7.0)).collect(),
         aa: aa_str,
         vernier: !r.vernier.is_empty(),
+        cdr3_differs: differs.then(|| scheme_name(&r.scheme)),
     })
 }
 
@@ -579,6 +617,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
     let scheme = r.scheme.to_uppercase();
     let mut prev_seg: Option<char> = None;
     let mut prev_region: Option<String> = None;
+    let mut differs = false;
     let blocks = cols
         .chunks(per)
         .map(|blk| {
@@ -597,7 +636,15 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
                 // region
                 let first = m.region.is_some() && m.region != prev_region;
                 reg.push(match &m.region {
-                    Some(x) => Cell { q: None, t: if first { region_label(x).into() } else { String::new() }, c: format!("r-{x}"), s: first, ..Default::default() },
+                    Some(x) => {
+                        let mut c = Cell { q: None, t: if first { region_label(x).into() } else { String::new() }, c: format!("r-{x}"), s: first, ..Default::default() };
+                        if let Some(why) = cdr3_differs(r, m.idx, x == "cdr3") {
+                            c.c.push_str(" cdr3-diff");
+                            c.h = why;
+                            differs = true;
+                        }
+                        c
+                    }
                     None => Cell::default(),
                 });
                 prev_region = m.region.clone();
@@ -730,6 +777,7 @@ fn alignment(r: &Annotation, per: usize) -> Option<AlignmentView> {
         charge: b.iter().map(|&a| crate::props::charge(&[a], 7.0) - crate::props::charge(&[], 7.0)).collect(),
         aa: shown,
         vernier: !r.vernier.is_empty(),
+        cdr3_differs: differs.then(|| scheme_name(&r.scheme)),
     })
 }
 
