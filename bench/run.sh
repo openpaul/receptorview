@@ -4,7 +4,7 @@
 #   bench/run.sh <work dir> [n sequences] [seed]
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-work=$1; n=${2:-2000}; seed=${3:-1}
+work=$1; n=${2:-14000}; seed=${3:-1}
 mkdir -p "$work/db"
 (cd "$here" && cargo run -q --release --example germline -- human > "$work/human.tsv")
 python "$here/bench/simulate.py" "$work/human.tsv" "$n" "$work" "$seed"

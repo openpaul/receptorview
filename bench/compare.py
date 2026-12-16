@@ -14,6 +14,7 @@ from pathlib import Path
 
 BLUE, ORANGE = "#257de0", "#f47230"  # categorical slots 1 and 2
 INK, MUTED, GRID = "#1f2328", "#6b7280", "#e5e7eb"
+LOCI = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"]
 
 
 def rows(paths):
@@ -69,71 +70,88 @@ def main():
 
     # by SHM level (antibodies only)
     levels = sorted({float(t["shm"]) for t in truth.values() if t["locus"].startswith("IG")})
-    by_shm = {
-        name: {m: [summary(truth, sc, lambda t, lv=lv: t["locus"].startswith("IG") and float(t["shm"]) == lv)[m][0] for lv in levels] for m in ["V gene", "Junction (exact)"]}
-        for name, sc, _ in tools
-    }
     by_locus = {
-        name: {l: summary(truth, sc, lambda t, l=l: t["locus"] == l) for l in sorted({t["locus"] for t in truth.values()})}
+        name: {l: summary(truth, sc, lambda t, l=l: t["locus"] == l) for l in {t["locus"] for t in truth.values()}}
         for name, sc, _ in tools
     }
 
-    # Markdown
+    loci = [l for l in LOCI if l in by_locus["receptorview"]]
+
+    # Markdown: overall, then every metric by locus
     n = len(truth)
     md = [f"| Correct ({n} simulated sequences) | receptorview | IgBLAST |", "|---|---:|---:|"]
     for m in metrics:
         md.append(f"| {m} | {overall['receptorview'][m][0]:.1%} | {overall['IgBLAST'][m][0]:.1%} |")
-    md += ["", "| V gene correct, by locus | receptorview | IgBLAST |", "|---|---:|---:|"]
-    for l in by_locus["receptorview"]:
-        md.append(f"| {l} ({by_locus['receptorview'][l]['V gene'][1]}) | {by_locus['receptorview'][l]['V gene'][0]:.1%} | {by_locus['IgBLAST'][l]['V gene'][0]:.1%} |")
-    md += ["", "| Junction exact, by locus | receptorview | IgBLAST |", "|---|---:|---:|"]
-    for l in by_locus["receptorview"]:
-        md.append(f"| {l} | {by_locus['receptorview'][l]['Junction (exact)'][0]:.1%} | {by_locus['IgBLAST'][l]['Junction (exact)'][0]:.1%} |")
+    md += ["", "| By locus: receptorview / IgBLAST | n | " + " | ".join(metrics) + " |", "|---|---:|" + "---:|" * len(metrics)]
+    pct = lambda a: "–" if a[1] == 0 else f"{a[0]:.1%}"
+    for l in loci:
+        cells = [f"{pct(by_locus['receptorview'][l][m])} / {pct(by_locus['IgBLAST'][l][m])}" for m in metrics]
+        md.append(f"| {l} | {by_locus['receptorview'][l]['V gene'][1]} | " + " | ".join(cells) + " |")
     out_md.write_text("\n".join(md) + "\n")
     print("\n".join(md))
 
-    # Figure: left, accuracy per metric; right, V gene and junction accuracy by SHM
+    # Figure: top, each metric by locus (dot plot, zoomed); bottom, antibodies by mutation rate per locus
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": INK})
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.2), gridspec_kw={"width_ratios": [1.15, 1]})
-    h = 0.36
-    for k, (name, _, color) in enumerate(tools):
-        ys = [i + (k - 0.5) * (h + 0.04) for i in range(len(metrics))]
-        vals = [overall[name][m][0] * 100 for m in metrics]
-        a1.barh(ys, vals, height=h, color=color, label=name)
-        for y, v in zip(ys, vals):
-            a1.text(v + 0.8, y, f"{v:.1f}", va="center", fontsize=8.5, color=INK)
-    a1.set_yticks(range(len(metrics)), metrics)
-    a1.invert_yaxis()
-    a1.set_xlim(0, 109)
-    a1.set_xlabel("% correct")
-    a1.set_title("Accuracy on simulated rearrangements", loc="left", fontsize=11, color=INK, pad=24)
-    a1.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, borderaxespad=0.2)
+    fig = plt.figure(figsize=(13, 8.4))
+    grid = fig.add_gridspec(2, len(metrics) * 2, height_ratios=[1.15, 1], hspace=0.55, wspace=1.1)
+    marker = {"receptorview": "o", "IgBLAST": "D"}
+    offset = {"receptorview": -0.16, "IgBLAST": 0.16}
+    style = lambda ax: (
+        [ax.spines[k].set_visible(False) for k in ("top", "right")],
+        [ax.spines[k].set_color(GRID) for k in ("left", "bottom")],
+        ax.set_axisbelow(True),
+        ax.tick_params(length=0),
+    )
+    def floor(vals):
+        """Lower axis limit: a whole percent under the lowest value, at most 98 (zoomed, no baseline)."""
+        return max(0, min(98, int(min(vals) * 100) - 1))
 
+    for k, m in enumerate(metrics):
+        lo = floor([by_locus[t][l][m][0] for t in by_locus for l in loci if by_locus[t][l][m][1]])
+        ax = fig.add_subplot(grid[0, 2 * k : 2 * k + 2])
+        for name, _, color in tools:
+            pts = [(i + offset[name], by_locus[name][l][m][0] * 100) for i, l in enumerate(loci) if by_locus[name][l][m][1]]
+            ax.scatter([v for _, v in pts], [y for y, _ in pts], s=42, marker=marker[name], color=color, edgecolor="white", linewidth=1.2, zorder=3, label=name)
+        ax.set_yticks(range(len(loci)), loci if k == 0 else [""] * len(loci))
+        ax.set_ylim(len(loci) - 0.5, -0.5)
+        ax.set_xlim(lo, 100.3)
+        ax.set_title(m, loc="left", fontsize=10.5, color=INK)
+        ax.set_xlabel("% correct")
+        ax.grid(axis="x", color=GRID, lw=0.8)
+        style(ax)
+        if k == 0:
+            ax.legend(loc="lower left", bbox_to_anchor=(0, 1.13), ncol=2, frameon=False, borderaxespad=0, handletextpad=0.3)
+    fig.text(0.01, 0.985, f"Accuracy by locus ({n} simulated sequences, {n // max(1, len(loci))} per locus)", fontsize=12, color=INK, va="top")
+
+    ig = [l for l in loci if l.startswith("IG")]
     xs = [lv * 100 for lv in levels]
-    for name, _, color in tools:
-        a2.plot(xs, [v * 100 for v in by_shm[name]["V gene"]], color=color, lw=2, marker="o", ms=6, label=f"{name}: V gene")
-        a2.plot(xs, [v * 100 for v in by_shm[name]["Junction (exact)"]], color=color, lw=2, ls="--", marker="s", ms=5, label=f"{name}: junction")
-    a2.set_xticks(xs, [f"{x:.0f}%" for x in xs])
-    a2.set_xlabel("somatic mutation rate (antibodies)")
-    a2.set_ylabel("% correct")
-    a2.set_ylim(min(min(v) for d in by_shm.values() for v in d.values()) * 100 - 1.5, 100.5)
-    a2.set_title("Antibodies by mutation rate", loc="left", fontsize=11, color=INK, pad=24)
-    a2.legend(frameon=False, fontsize=8.5, loc="lower left")
-    for ax in (a1, a2):
-        for s in ("top", "right"):
-            ax.spines[s].set_visible(False)
-        for s in ("left", "bottom"):
-            ax.spines[s].set_color(GRID)
-        ax.grid(axis="x" if ax is a1 else "y", color=GRID, lw=0.8)
-        ax.set_axisbelow(True)
-        ax.tick_params(length=0)
-    fig.tight_layout()
-    fig.savefig(out_png, dpi=150, facecolor="white")
+    width = len(metrics) * 2 // max(1, len(ig))
+    shm = {
+        (name, l, m): [summary(truth, sc, lambda t, lv=lv, l=l: t["locus"] == l and float(t["shm"]) == lv)[m][0] for lv in levels]
+        for name, sc, _ in tools for l in ig for m in ("V gene", "Junction (exact)")
+    }
+    lo = floor([v for vs in shm.values() for v in vs])
+    for k, l in enumerate(ig):
+        ax = fig.add_subplot(grid[1, k * width : (k + 1) * width])
+        for name, sc, color in tools:
+            for m, ls in [("V gene", "-"), ("Junction (exact)", "--")]:
+                ys = [v * 100 for v in shm[(name, l, m)]]
+                ax.plot(xs, ys, color=color, lw=2, ls=ls, marker=marker[name], ms=5.5, markeredgecolor="white", label=f"{name}: {m.split(' (')[0]}")
+        ax.set_xticks(xs, [f"{x:.0f}%" for x in xs])
+        ax.set_xlabel("somatic mutation rate")
+        ax.set_title(f"{l} by mutation rate", loc="left", fontsize=10.5, color=INK)
+        ax.grid(axis="y", color=GRID, lw=0.8)
+        ax.set_ylim(lo, 100.3)
+        if k == 0:
+            ax.set_ylabel("% correct")
+            ax.legend(frameon=False, fontsize=8.5, loc="lower left", handlelength=3)
+        style(ax)
+    fig.savefig(out_png, dpi=150, facecolor="white", bbox_inches="tight")
 
 
 if __name__ == "__main__":

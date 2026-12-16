@@ -1,9 +1,11 @@
 """Simulate V(D)J rearrangements with a known truth, for benchmarking.
 
 Uses the built-in human germline set (`cargo run --example germline -- human`): functional V and J alleles
-whose conserved codons (V Cys104, J Trp/Phe118) can be found, and D genes for IGH and TRB.
+whose conserved codons (V Cys104, J Trp/Phe118) can be found, and D genes for IGH, TRB and TRD.
+The seven loci (IGH, IGK, IGL, TRA, TRB, TRG, TRD) take turns, so each gets n/7 sequences,
+and antibodies of each locus cycle through the mutation rates.
 Each sequence: the full V (from codon 1, trimmed 0-6 nt at its 3' end, never into the Cys
-codon), N1, D (IGH/TRB, trimmed 0-4 nt at both ends), N2, J (trimmed 0-6 nt at its 5' end,
+codon), N1, D (IGH/TRB/TRD, trimmed 0-4 nt at both ends), N2, J (trimmed 0-6 nt at its 5' end,
 never into the Trp/Phe codon). Antibodies get somatic mutations in V and J at 0, 2, 5, 10
 or 15 % (never in the conserved codons, never making a stop codon). About 10 % of the
 sequences are made out of frame on purpose (productive = F).
@@ -11,7 +13,7 @@ sequences are made out of frame on purpose (productive = F).
 Writes FASTA and a truth TSV: sequence_id, locus, v_call, d_call, j_call, junction,
 productive, shm. Alleles identical over the used part are listed with commas.
 
-    python bench/simulate.py human.tsv 2000 out_dir [seed]
+    python bench/simulate.py human.tsv 14000 out_dir [seed]
 """
 import random
 import re
@@ -32,9 +34,10 @@ def translate(s: str, frame: int = 0) -> str:
 
 
 def v_anchor(seq: str):
-    """Start of the Cys104 codon: the Cys of Y-Y/F/H-C near the V end (frame 0)."""
+    """Start of the Cys104 codon: the Cys of Y/F-x-C near the V end (frame 0; YYC, YFC, and
+    TRBV's YLC, YIC, YRC)."""
     aa = translate(seq)
-    hits = [m.start() + 2 for m in re.finditer("(?=Y[YFH]C)", aa) if m.start() + 2 >= len(aa) - 15]
+    hits = [m.start() + 2 for m in re.finditer("(?=[YF].C)", aa) if m.start() + 2 >= len(aa) - 15]
     return 3 * hits[0] if hits else None  # "…YYCC…" (IGLV2): the first Cys
 
 
@@ -56,7 +59,7 @@ def load(path: Path):
 
 
 def usable(by, locus):
-    vs = [(n, s, v_anchor(s)) for n, f, s in by.get((locus, "V"), []) if f != "0" and len(s) > 280 and translate(s).count("*") == 0]
+    vs = [(n, s, v_anchor(s)) for n, f, s in by.get((locus, "V"), []) if f != "0" and len(s) > 250 and translate(s).count("*") == 0]
     vs = [v for v in vs if v[2] is not None]
     js = [(n, s, j_anchor(s)) for n, f, s in by.get((locus, "J"), []) if f != "0"]
     js = [j for j in js if j[2] is not None]
@@ -74,12 +77,14 @@ def main():
     rng = random.Random(int(sys.argv[4]) if len(sys.argv) > 4 else 1)
     out.mkdir(parents=True, exist_ok=True)
     by = load(ref)
-    mix = [("IGH", 0.4), ("IGK", 0.2), ("IGL", 0.15), ("TRB", 0.15), ("TRA", 0.1)]
-    pools = {l: usable(by, l) for l, _ in mix}
+    loci = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"]
+    rates = [0, 0.02, 0.05, 0.10, 0.15]
+    pools = {l: usable(by, l) for l in loci}
+    made = {l: 0 for l in loci}
     fasta, truth = [], ["sequence_id\tlocus\tv_call\td_call\tj_call\tjunction\tproductive\tshm"]
     k = 0
     while k < n:
-        locus = rng.choices([l for l, _ in mix], [w for _, w in mix])[0]
+        locus = loci[k % len(loci)]  # take turns: even coverage
         vs, ds, js = pools[locus]
         vn, vseq, va = rng.choice(vs)
         jn, jseq, ja = rng.choice(js)
@@ -89,7 +94,7 @@ def main():
         n_rand = lambda m: "".join(rng.choice("ACGT") for _ in range(rng.randint(0, m)))
         parts = [vseq[:v_keep], n_rand(8)]
         dn = ""
-        if locus in ("IGH", "TRB") and ds:
+        if locus in ("IGH", "TRB", "TRD") and ds:
             dn, dseq = rng.choice(ds)
             a, b = rng.randint(0, 4), rng.randint(0, 4)
             dpart = dseq[a : max(a + 4, len(dseq) - b)]
@@ -105,7 +110,7 @@ def main():
         seq = vseq[:v_keep] + middle + jseq[j_from:]
         v_end, j_start = v_keep, v_keep + len(middle)
         # somatic mutations (antibodies), never in the anchor codons or making a stop
-        shm = rng.choice([0, 0.02, 0.05, 0.10, 0.15]) if locus.startswith("IG") else 0.0
+        shm = rates[made[locus] % len(rates)] if locus.startswith("IG") else 0.0
         s = list(seq)
         protected = set(range(va, va + 3)) | set(range(j_start + ja - j_from, j_start + ja - j_from + 3))
         targets = [i for i in list(range(0, v_end)) + list(range(j_start, len(s))) if i not in protected]
@@ -119,6 +124,7 @@ def main():
         if productive and (len(junction) % 3 or "*" in translate(junction)):
             continue
         k += 1
+        made[locus] += 1
         sid = f"sim{k:05d}_{locus}"
         vt = same_as(vs, vn, vseq[:v_keep])
         jt = same_as(js, jn, jseq[j_from:])
