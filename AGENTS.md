@@ -65,6 +65,9 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **Productivity:** frame, stop codons, conserved Cys104 and Trp/Phe118.
 - **Alignment view:** codon-aligned nucleotides and amino acids for read and germline, with
   replacement/silent/indel colouring, regions, gene track and Vernier underlines.
+  Rows hold as many whole codons as fit the card (`alnPer` in app.js measures a hidden
+  copy of the card; a ResizeObserver on the detail pane re-flows them when the window,
+  the splitter or the List button changes its width). Protein input uses the same width.
   The region track follows the chosen scheme, but the CDR3 shown and exported is always
   IMGT's (AIRR). With another scheme, residues in only one of the two CDR3s are hatched,
   with a tooltip and a legend entry (`cdr3_differs` in view.rs; `Annotation.cdr3_imgt`).
@@ -80,7 +83,8 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   chain marker (`mAb7_HC`/`mAb7_LC`, `x-VH`/`x-VL`, `x heavy`/`x kappa`; first word of the
   id), then neighbours in the input (a suggestion, shown as “check”). Cells with more
   chains keep the productive ones as the pair and list the rest. The list shows receptors
-  (or chains); the detail shows both chains side by side, with a partner picker, “keep
+  (or chains); in the receptor view the detail shows both chains side by side (in the chain
+  view only the chain clicked, its status and downloads for it alone, 3D alone by default), with a partner picker, “keep
   alone”, “back to automatic” and “Confirm pair”. Pairs share a `cell_id` in the AIRR
   export (the receptor's name when the input had none).
 - **App shell:** full-window layout: Mac-style toolbar (Open, Save, Input │ Undo, Redo, Clear session │ Germline popup with set, version and

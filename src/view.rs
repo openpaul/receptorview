@@ -271,7 +271,7 @@ pub fn detail<'a>(r: &'a Annotation, per: usize, reference_loci: &[String], refe
         r,
         hint,
         alignment: if r.input_type == "nt" && r.error.is_none() { alignment(r, per.max(10)) } else { None },
-        numbered: if r.input_type == "aa" { numbered(r) } else { None },
+        numbered: if r.input_type == "aa" { numbered(r, per.max(10)) } else { None },
         strip: strip(r),
         hydro: hydro(r),
         aa_changes: r
@@ -406,7 +406,8 @@ fn labelled(pos: &str) -> bool {
 }
 
 /// Protein input: the numbered sequence in rows of 60.
-fn numbered(r: &Annotation) -> Option<AlignmentView> {
+/// Protein input: the numbered sequence, `per` residues to a row.
+fn numbered(r: &Annotation, per: usize) -> Option<AlignmentView> {
     if r.numbering.is_empty() {
         return None;
     }
@@ -416,9 +417,9 @@ fn numbered(r: &Annotation) -> Option<AlignmentView> {
     let scheme = r.scheme.to_uppercase();
     let mut differs = false;
     let blocks = (0..aa.len())
-        .step_by(60)
+        .step_by(per)
         .map(|start| {
-            let idx: Vec<usize> = (start..(start + 60).min(aa.len())).collect();
+            let idx: Vec<usize> = (start..(start + per).min(aa.len())).collect();
             let mut free = 0;
             let pos = idx
                 .iter()

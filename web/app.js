@@ -820,18 +820,45 @@ const ROLE = { IGH: "heavy", IGK: "κ light", IGL: "λ light", TRB: "β", TRA: "
 const locPill = (l, title = "") => (l ? `<span class="loc loc-${esc(l)}"${title ? ` title="${esc(title)}"` : ""}>${esc(l)}</span>` : "–");
 const chainTag = (r) => `<span class="chain-tag" title="${esc(r.id)}">${r.locus ?? r.chain ? locPill(r.locus ?? r.chain) : ""}${ROLE[r.locus ?? r.chain] ? ` ${ROLE[r.locus ?? r.chain]}` : ""} · ${esc(r.id.split(/\s/)[0])}</span>`;
 
+/** Bases per alignment row: as many whole codons as fit the alignment card's width (measured
+ *  with a hidden copy of the card, so it is right before the first alignment is drawn). */
+let alnPerShown = 0;
+let monoCh = 0;
+function alnPer() {
+  const probe = document.createElement("section");
+  probe.className = "card";
+  probe.style.visibility = "hidden"; // laid out like a real card in the pane, removed before it is painted
+  probe.innerHTML = `<div class="aln"><div class="aln-block"><div class="lab"></div><div class="row"><span>0</span></div></div></div>`;
+  const host = $("#detail");
+  host.append(probe);
+  const aln = probe.querySelector(".aln");
+  if (!monoCh) monoCh = probe.querySelector(".row span").getBoundingClientRect().width || 7.8;
+  const avail = aln.clientWidth - probe.querySelector(".lab").getBoundingClientRect().width;
+  probe.remove();
+  return Math.max(30, Math.floor(avail / monoCh / 3) * 3);
+}
+// the detail pane changed width (window, splitter, list hidden): re-flow the alignment rows
+new ResizeObserver(() => {
+  clearTimeout(alnResize);
+  alnResize = setTimeout(() => rows[selected] && alnPerShown && alnPer() !== alnPerShown && renderDetail(), 150);
+}).observe($("#detail"));
+let alnResize = 0;
+
 async function renderDetail() {
   const token = ++detailToken;
   const el = $("#detail");
   const x = receptorOf(selected);
   if (!rows[selected] || !x) { el.innerHTML = ""; return; }
-  const chains = [x.heavy, x.light].filter((i) => i != null);
+  // the chain view shows the chain clicked, alone; the receptor view the receptor's pair
+  const one = view === "chains";
+  const chains = one ? [selected] : [x.heavy, x.light].filter((i) => i != null);
   const anchor = x.heavy ?? x.light;
-  const per = $("#main").clientWidth > 1150 ? 120 : 60;
+  const per = (alnPerShown = alnPer());
   let ds, cands;
   try {
     [ds, cands] = await Promise.all([
-      Promise.all(chains.map((i) => call("detail", i, per, partners.get(i) ?? -1))),
+      // 3D: a chain alone is modelled alone unless a partner is picked in its 3D card
+      Promise.all(chains.map((i) => call("detail", i, per, partners.get(i) ?? (one ? -2 : -1)))),
       call("partner_candidates", anchor),
     ]);
   } catch {
@@ -845,7 +872,7 @@ async function renderDetail() {
   const ok = ds.filter((d) => !d.r.error);
   const st = ds.findIndex((d) => d.structure);
   const parts = [
-    ["Overview", receptorHead(x, cands) + side(summaryCard)],
+    ["Overview", receptorHead(x, cands, one ? selected : null) + side(summaryCard)],
     ["Curation", side(curationCard)],
     [ok.some((d) => d.r.input_type === "aa") && !ok.some((d) => d.alignment) ? "Numbering" : "Alignment", stack((d) => d.r.error ? "" : d.alignment ? alignmentCard(d) : d.numbered ? numberedCard(d) : "")],
     ["Mutations", side(mutationsCard)],
@@ -860,7 +887,7 @@ async function renderDetail() {
     e.preventDefault();
     art.querySelector(`.sec[data-sec="${a.dataset.sec}"]`).scrollIntoView({ behavior: "smooth", block: "start" });
   }));
-  bindReceptorHead(art, x, anchor);
+  bindReceptorHead(art, x, anchor, one ? [selected] : chainsOf(x));
   art.querySelectorAll(".chain-part").forEach((p) => {
     const i = +p.dataset.chain;
     bindChain(p, ds[chains.indexOf(i)], i);
@@ -868,7 +895,8 @@ async function renderDetail() {
 }
 
 /** The receptor's name, how its chains were paired, and the partner controls. */
-function receptorHead(x, cands) {
+/** The head of the detail: the receptor, or with `only` one chain of it (chain view). */
+function receptorHead(x, cands, only = null) {
   const anchor = x.heavy ?? x.light;
   const other = x.heavy === anchor ? x.light : x.heavy;
   const [label, cls, title] = HOW[x.how] ?? HOW.none;
@@ -886,19 +914,20 @@ function receptorHead(x, cands) {
       </select></label>`;
   return `<section class="card receptor-head">
     <div class="summary-top">
-      <h2>${esc(x.name)}</h2>
+      ${only != null ? `<h2>${name(only)}</h2>
+      <span class="how" title="The chain view shows each chain on its own; the receptor view shows it with its partner">one chain</span>` : `<h2>${esc(x.name)}</h2>
       <span class="how ${cls}" title="${esc(title)}">${isPair(x) ? (x.how === "order" ? "suggested pair" : `paired by ${label === "you" ? "you" : label}`) : "single chain"}</span>
       ${x.flags.map((f) => badge("bad", f, "")).join(" ")}
-      <span class="muted">${esc(x.reason)}</span>
+      <span class="muted">${esc(x.reason)}</span>`}
     </div>
     <div class="controls">
       <span class="status-btns" role="group" aria-label="Curation status of this receptor">
         ${Object.entries({ reviewed: "Reviewed", flagged: "Flag", excluded: "Exclude", new: "To review" }).map(([st, label]) =>
-          `<button type="button" class="mini st-${st}${x.status === st ? " on" : ""}" data-status="${st}" title="${esc(STATUS_MARK[st][2])} · key ${{ reviewed: "r", flagged: "f", excluded: "x", new: "u" }[st]}">${STATUS_MARK[st][0]} ${label}</button>`).join("")}
+          `<button type="button" class="mini st-${st}${(only != null ? rows[only].status : x.status) === st ? " on" : ""}" data-status="${st}" title="${esc(STATUS_MARK[st][2])} · key ${{ reviewed: "r", flagged: "f", excluded: "x", new: "u" }[st]}">${STATUS_MARK[st][0]} ${label}</button>`).join("")}
       </span>
       ${picker}
       ${!x.confident && isPair(x) ? `<button type="button" class="mini" data-confirm="${anchor}:${other}" title="Keep these two together: the pair counts as chosen by you">Confirm pair</button>` : ""}
-      <span class="dl-receptor"><span class="muted">Download ${isPair(x) || x.extra.length ? "this receptor" : "this chain"}:</span>
+      <span class="dl-receptor"><span class="muted">Download ${only == null && (isPair(x) || x.extra.length) ? "this receptor" : "this chain"}:</span>
         <button type="button" class="mini" data-dl="airr" title="One AIRR file with a row per chain; paired chains share a cell_id">AIRR TSV</button><button type="button" class="mini" data-dl="completed" title="Completed V(D)J sequences of its chains, FASTA">FASTA</button><button type="button" class="mini" data-dl="json" title="All results for its chains, JSON">JSON</button></span>
       ${x.extra.length ? `<span class="muted">Also in this cell: ${x.extra.map((i) => `<a href="#" data-goto="${i}">${name(i)}</a> ${locPill(rows[i].locus)}`).join(", ")}</span>` : ""}
     </div>
@@ -917,7 +946,8 @@ async function setPartner(i, j) {
   autosave();
 }
 
-function bindReceptorHead(el, x, anchor) {
+/** `scope`: the chains the status buttons and downloads act on. */
+function bindReceptorHead(el, x, anchor, scope) {
   el.querySelector("select[data-partner-of]")?.addEventListener("change", (e) => {
     const v = e.target.value;
     if (v !== "" && +v !== (x.heavy === anchor ? x.light : x.heavy)) setPartner(anchor, +v);
@@ -927,8 +957,8 @@ function bindReceptorHead(el, x, anchor) {
     setPartner(a, b);
   });
   el.querySelectorAll("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); select(+a.dataset.goto); }));
-  el.querySelectorAll("[data-status]").forEach((b) => b.addEventListener("click", () => setStatus_(chainsOf(x), b.dataset.status, false)));
-  el.querySelectorAll(".dl-receptor [data-dl]").forEach((b) => b.addEventListener("click", () => download(b.dataset.dl, chainsOf(x))));
+  el.querySelectorAll("[data-status]").forEach((b) => b.addEventListener("click", () => setStatus_(scope, b.dataset.status, false)));
+  el.querySelectorAll(".dl-receptor [data-dl]").forEach((b) => b.addEventListener("click", () => download(b.dataset.dl, scope)));
 }
 
 // ---------- curation ----------
