@@ -336,8 +336,9 @@ Older items, still open:
   as little; a new set still aligns (~2.6 s) (test
   `new_scheme_reuses_gene_calls_with_the_same_result`). Kept: 20 000 gene calls (~5 kB
   each) and 60 000 numberings (a few kB each, up to three per sequence), then each cache
-  starts again. Kept low on purpose (decided 2026-12-16): beyond ~20 000 sequences a new
-  scheme aligns again; users with that many sequences expect a tool like this to be slow. The refresh chunks grow to about 50 ms each.
+  starts again. Kept low on purpose (decided 2026-12-16): the sweet spot is 1–100 sequences;
+  a cellranger FASTA of tens of thousands must work and stay usable, but may be slow (past
+  ~20 000 sequences a new scheme aligns again). The refresh chunks grow to about 50 ms each.
   immunum takes no species and reports none (only chain, scheme, positions, confidence),
   so there is nothing to check against the germline set's species.
   `run()` in app.js shows a new input as it is annotated: the first 4 sequences (≈100 ms to
