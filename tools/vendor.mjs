@@ -31,7 +31,10 @@ await build({
 
 // onnxruntime-web: WASM-only build (no WebGPU), single-threaded on Pages (no COOP/COEP)
 for (const f of ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]) {
-  copyFileSync(join(nm, "onnxruntime-web", "dist", f), join(out, "ort", f));
+  const from = join(nm, "onnxruntime-web", "dist", f);
+  // the .mjs files may point at a source map we don't ship; DevTools then reports a 404
+  if (f.endsWith(".mjs")) writeFileSync(join(out, "ort", f), readFileSync(from, "utf8").replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, "\n"));
+  else copyFileSync(from, join(out, "ort", f));
 }
 
 // 3Dmol.js viewer
