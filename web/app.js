@@ -168,18 +168,23 @@ async function refreshAll(token, total) {
   const queue = [...new Set([...listed, ...rows.keys()])];
   let painted = performance.now();
   let k = 0;
+  let size = CHUNK;
   while (left.size) {
     annotating(total - left.size, total);
     const onScreen = (receptorOf(selected) ? chainsOf(receptorOf(selected)) : [selected]).filter((i) => left.has(i));
     // the receptor on screen goes alone, so it comes back at once
     const first = onScreen.length > 0;
     const batch = [...onScreen];
-    while (!first && batch.length < CHUNK && k < queue.length) {
+    while (!first && batch.length < size && k < queue.length) {
       const i = queue[k++];
       if (left.has(i) && !batch.includes(i)) batch.push(i);
     }
+    const asked = performance.now();
     const part = await call("refresh", JSON.stringify(batch), scheme());
     if (token !== runToken) return false;
+    // Kept gene calls make a chain cheap (a new scheme: about 0.1 ms): grow the chunks to
+    // about 50 ms each, so fewer round trips; new alignments stay at CHUNK.
+    if (!first) size = Math.max(CHUNK, Math.min(1000, Math.round((size * 50) / Math.max(1, performance.now() - asked))));
     batch.forEach((i, j) => {
       if (part[j]) rows[i] = part[j];
       left.delete(i);

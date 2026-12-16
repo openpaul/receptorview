@@ -329,10 +329,15 @@ Older items, still open:
   Gene calls (orientation, V/D/J/C hits; protein V/J) are kept per sequence in
   `annotate/calls.rs`, keyed by the germline set's address (sets are never freed), the loci
   switched off, the sequence and the hand-picked alleles. Everything after them (numbering,
-  mutations, completion …) is recomputed, so a new numbering scheme renumbers 900 sequences
-  in about 0.35 s in WASM instead of aligning again (test
-  `new_scheme_reuses_gene_calls_with_the_same_result`). At most 20 000 are kept, then the
-  cache starts again.
+  mutations, completion …) is recomputed. immunum's results are kept too
+  (`numbering::number`, by protein, chains and scheme; each annotation numbers IMGT, the
+  chosen scheme and Kabat for the Vernier residues). So a new scheme takes about 0.1 s for
+  900 sequences in WASM (0.3 s in the page) and going back to a germline set used before
+  as little; a new set still aligns (~2.6 s) (test
+  `new_scheme_reuses_gene_calls_with_the_same_result`). Kept: 20 000 gene calls, 60 000
+  numberings, then each cache starts again. The refresh chunks grow to about 50 ms each.
+  immunum takes no species and reports none (only chain, scheme, positions, confidence),
+  so there is nothing to check against the germline set's species.
   `run()` in app.js shows a new input as it is annotated: the first 4 sequences (≈100 ms to
   the list and first receptor), then chunks of 25 in the background, the list repainted at
   most every 250 ms; the worker answers clicks between chunks. Annotating the same input

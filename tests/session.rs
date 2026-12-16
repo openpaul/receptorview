@@ -361,6 +361,7 @@ fn new_scheme_reuses_gene_calls_with_the_same_result() {
     for scheme in ["kabat", "chothia", "imgt"] {
         s.refresh(&(0..n).collect::<Vec<_>>(), scheme);
         receptorview::annotate::forget_gene_calls();
+        receptorview::annotate::forget_numbering();
         let mut fresh = Session { scheme: scheme.into(), ..Default::default() };
         fresh.set_input(input::parse_text(&text));
         fresh.annotate_range(0, n, scheme);

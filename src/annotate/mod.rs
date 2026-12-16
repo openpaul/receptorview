@@ -3,6 +3,7 @@
 mod assign;
 mod calls;
 pub use calls::forget as forget_gene_calls;
+pub use numbering::forget as forget_numbering;
 mod complete;
 mod mutations;
 mod numbering;

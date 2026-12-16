@@ -6,6 +6,7 @@ use crate::props::{liabilities, properties};
 use immunum::{Annotator, Chain, NumberingResult, Scheme};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Display name of a region (`fwr1` → `FR1`).
 pub fn region_label(name: &str) -> &'static str {
@@ -53,7 +54,41 @@ struct NumberingOut {
     regions: Vec<(String, usize, usize)>,
 }
 
-fn number(aa: &str, chains: &[Chain], scheme: Scheme) -> Result<NumberingOut, String> {
+thread_local! {
+    /// immunum's results by protein, chains and scheme: the same protein is numbered again
+    /// when only the scheme changes (IMGT and the Vernier residues' Kabat stay the same) or the
+    /// germline set does (the completed protein is mostly the same).
+    static NUMBERED: RefCell<HashMap<(String, String, String), Rc<Result<Rc<NumberingOut>, String>>>> = RefCell::new(HashMap::new());
+}
+
+/// Numberings kept, at most (about 1 kB each); then the cache starts again.
+const MAX_NUMBERED: usize = 60_000;
+
+/// Forget the kept numberings (tests compare with numbering from scratch).
+pub fn forget() {
+    NUMBERED.with_borrow_mut(|k| k.clear());
+}
+
+fn number(aa: &str, chains: &[Chain], scheme: Scheme) -> Result<Rc<NumberingOut>, String> {
+    let key = (aa.to_string(), format!("{chains:?}"), format!("{scheme:?}"));
+    let kept = NUMBERED.with_borrow(|k| k.get(&key).cloned());
+    let res = kept.unwrap_or_else(|| {
+        let res = Rc::new(number_now(aa, chains, scheme).map(Rc::new));
+        NUMBERED.with_borrow_mut(|k| {
+            if k.len() >= MAX_NUMBERED {
+                k.clear();
+            }
+            k.insert(key, res.clone());
+        });
+        res
+    });
+    match &*res {
+        Ok(n) => Ok(n.clone()),
+        Err(e) => Err(e.clone()),
+    }
+}
+
+fn number_now(aa: &str, chains: &[Chain], scheme: Scheme) -> Result<NumberingOut, String> {
     let clean: String = aa.chars().map(|c| if c == '*' { 'X' } else { c }).collect();
     with_annotator(chains, scheme, |ann| {
         let result = ann.number(&clean).map_err(|e| e.to_string())?;
