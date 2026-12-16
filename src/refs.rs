@@ -380,16 +380,15 @@ fn j_anchor(seq: &[u8]) -> Option<usize> {
     None
 }
 
-/// Codon start of the V anchor: the last in-frame TGT/TGC in the 3' end of a V coding sequence,
-/// or the first of two in a row (IGLV2-11, -23: Y-Y-C104-C105).
+/// Codon start of the V anchor (Cys104) in the 3' end of a V coding sequence: the first in-frame
+/// TGT/TGC with Tyr/Phe two codons before it (YYC, YFC, TRBV's YLC; IGLV2's Y-Y-C-C takes the
+/// first Cys, a Y-C-C the second), else the last TGT/TGC.
 fn v_anchor(seq: &[u8]) -> Option<usize> {
     let last = (seq.len() / 3).checked_sub(1)?;
     let cys = |p: usize| &seq[p..p + 2] == b"TG" && matches!(seq[p + 2], b'T' | b'C');
-    let mut p = (0..=last).rev().take(12).map(|c| c * 3).find(|&p| cys(p))?;
-    while p >= 3 && cys(p - 3) {
-        p -= 3;
-    }
-    Some(p)
+    let aromatic = |p: usize| matches!(&seq[p..p + 3], b"TAT" | b"TAC" | b"TTT" | b"TTC");
+    let window: Vec<usize> = (0..=last).rev().take(12).map(|c| c * 3).collect();
+    window.iter().rev().copied().find(|&p| cys(p) && p >= 6 && aromatic(p - 6)).or_else(|| window.iter().copied().find(|&p| cys(p)))
 }
 
 impl Refs {
@@ -534,6 +533,16 @@ mod tests {
             let v = r.alleles.iter().find(|a| a.name.starts_with(name)).unwrap();
             let p = v.anchor.unwrap();
             assert_eq!(translate(&v.seq[p - 6..p + 6], 0), "YYCC", "{}", v.name);
+        }
+        // Y-C-C (a Y103C variant): the second; TRBV's Y-L-C: the C
+        for (motif, at) in [("YCC", 2), ("YLC", 2)] {
+            let v = r.alleles.iter().filter(|a| a.segment == Segment::V).find(|a| {
+                let aa = translate(&a.seq, 0);
+                aa.len() > 12 && aa[aa.len() - 12..].contains(motif) && !aa[aa.len() - 12..].contains("YYC")
+            });
+            let v = v.unwrap_or_else(|| panic!("no V with {motif}"));
+            let p = v.anchor.unwrap();
+            assert_eq!(&translate(&v.seq[p - 3 * at..p + 3], 0), motif, "{}", v.name);
         }
     }
 }
