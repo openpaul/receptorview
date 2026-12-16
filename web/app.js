@@ -68,75 +68,161 @@ async function run() {
     input = { text: seqEl.value, info };
     partners.clear();
   }
-  const total = await call("input_len");
+  const [total, annotated] = await Promise.all([call("input_len"), call("annotated_len")]);
   if (token !== runToken) return;
-  // A new input is shown as it is annotated: the list and the first receptor appear after the
-  // first few sequences, and the rest follow in the background (the worker answers clicks
-  // between chunks). Annotating the same input again (numbering, germline set, undo) updates
-  // the rows in place, so the list doesn't empty and refill.
-  const fresh = rows.length !== total || rowsInput !== input.text;
-  if (fresh) {
+  // Three ways to annotate:
+  // - a new input is shown as it is annotated: the list and the first receptor appear after
+  //   the first few sequences, the rest follow in the background (the worker answers clicks
+  //   between chunks);
+  // - the same input again (numbering, germline set, loci, undo) is refreshed in place, the
+  //   receptor on screen first, then the list from the top;
+  // - the same input whose results the worker no longer holds goes in input order, in place.
+  const same = rows.length === total && rowsInput === input.text;
+  if (!same) {
     rows = [];
     receptors = [];
     rowsInput = input.text;
   }
   const t0 = performance.now();
-  const de = (n) => n.toLocaleString("de-DE");
-  const shownKey = () => JSON.stringify(receptorOf(selected) ?? null);
-  let shown = false; // the list and detail show this run's results
-  let detailKey = "";
-  let painted = 0;
-  let done = 0;
+  progress.start(token);
   try {
-    for (let size = FIRST_CHUNK; done < total; size = CHUNK) {
-      const msg = swapping ? `${swapping.what}: annotating ${de(Math.min(done, swapping.total))} of ${de(swapping.total)}…`
-        : done ? `Annotating ${de(done)} of ${de(total)}…` : "Annotating…";
-      setStatus(msg);
-      if (swapping) $("#swap-msg").textContent = msg;
-      const part = await call("annotate_range", done, done + size, scheme());
-      if (token !== runToken) return; // superseded by a newer run
-      rows.splice(done, part.length, ...part);
-      done += part.length;
-      if (part.length < size) break;
-      if (fresh && done < total && performance.now() - painted > (shown ? 250 : 0)) {
-        await refreshReceptors();
-        if (token !== runToken) return;
-        if (!shown) {
-          selected = Math.max(0, Math.min(selected, rows.length - 1));
-          showInput = false;
-          render();
-          shown = true;
-        } else {
-          layout();
-          renderList();
-          if (shownKey() !== detailKey) renderDetail();
-        }
-        detailKey = shownKey();
-        painted = performance.now();
-      }
-    }
+    if (same && annotated === total) {
+      if (!(await refreshAll(token, total))) return;
+    } else if (!(await annotateInOrder(token, total, !same))) return;
   } catch (e) {
+    progress.end(token);
     setStatus(`Error: ${e.message}`);
     return;
   }
-  rows.length = Math.min(rows.length, done);
   await refreshReceptors();
   if (token !== runToken) return;
+  progress.end(token);
   selected = Math.max(0, Math.min(selected, rows.length - 1));
   if (rows.length) showInput = false;
   const n = rows.length;
   const failed = rows.filter((r) => r.error).length;
   setStatus(!n ? input.info || "No sequences found"
     : `${input.info ? input.info + " · " : ""}${plural(n, "sequence")}${failed && n > 1 ? ` (${failed} not annotated)` : ""} · ${(performance.now() - t0).toFixed(0)} ms`);
-  if (shown) {
-    // only the list grew; keep the detail (and where it is scrolled) unless its receptor changed
+  if (detailShows) {
+    // keep the detail (and where it is scrolled) unless its receptor changed
     layout();
     showHistory();
     renderList();
-    if (shownKey() !== detailKey) renderDetail();
+    if (shownKey() !== detailShows) renderDetail();
   } else render();
+  detailShows = null;
   autosave();
 }
+
+/** The receptor the detail shows (to tell when it must be drawn again), or null before a run shows any. */
+let detailShows = null;
+const shownKey = () => JSON.stringify(receptorOf(selected) ?? null);
+const de = (n) => n.toLocaleString("de-DE");
+/** Progress in the status line, the germline bar and the progress card. */
+function annotating(done, total) {
+  const msg = swapping ? `${swapping.what}: annotating ${de(done)} of ${de(total)}…` : done ? `Annotating ${de(done)} of ${de(total)}…` : "Annotating…";
+  setStatus(msg);
+  progress.update(done, total);
+}
+
+/** Annotate records in input order from the first, chunk by chunk; `show`: draw them as they come. */
+async function annotateInOrder(token, total, show) {
+  detailShows = null;
+  let painted = 0;
+  let done = 0;
+  for (let size = FIRST_CHUNK; done < total; size = CHUNK) {
+    annotating(done, total);
+    const part = await call("annotate_range", done, done + size, scheme());
+    if (token !== runToken) return false; // superseded by a newer run
+    rows.splice(done, part.length, ...part);
+    done += part.length;
+    if (part.length < size) break;
+    if (show && done < total && performance.now() - painted > (detailShows ? 250 : 0)) {
+      await refreshReceptors();
+      if (token !== runToken) return false;
+      if (!detailShows) {
+        selected = Math.max(0, Math.min(selected, rows.length - 1));
+        showInput = false;
+        render();
+      } else {
+        layout();
+        renderList();
+        if (shownKey() !== detailShows) renderDetail();
+      }
+      detailShows = shownKey();
+      painted = performance.now();
+    }
+  }
+  rows.length = Math.min(rows.length, done);
+  return true;
+}
+
+/** Annotate every chain again, in place: whichever receptor is on screen first (also when the
+ * user picks another one meanwhile), then the list from the top, then the rest. */
+async function refreshAll(token, total) {
+  detailShows = shownKey();
+  const left = new Set(rows.keys());
+  // the list as it is shown, as chains
+  const listed = order.flatMap((k) => (view === "chains" ? [k] : chainsOf(receptors[k] ?? { extra: [] })));
+  const queue = [...new Set([...listed, ...rows.keys()])];
+  let painted = performance.now();
+  let k = 0;
+  while (left.size) {
+    annotating(total - left.size, total);
+    const onScreen = (receptorOf(selected) ? chainsOf(receptorOf(selected)) : [selected]).filter((i) => left.has(i));
+    // the receptor on screen goes alone, so it comes back at once
+    const first = onScreen.length > 0;
+    const batch = [...onScreen];
+    while (!first && batch.length < CHUNK && k < queue.length) {
+      const i = queue[k++];
+      if (left.has(i) && !batch.includes(i)) batch.push(i);
+    }
+    const part = await call("refresh", JSON.stringify(batch), scheme());
+    if (token !== runToken) return false;
+    batch.forEach((i, j) => {
+      if (part[j]) rows[i] = part[j];
+      left.delete(i);
+    });
+    if (first) {
+      // the receptor on screen is done: draw it now, the rest of the list follows
+      renderDetail();
+      detailShows = shownKey();
+    }
+    // the rows only change in place: repaint the list now and then, not after every chunk
+    if (left.size && performance.now() - painted > 1000) {
+      renderList();
+      painted = performance.now();
+    }
+  }
+  return true;
+}
+
+// ---------- progress card ----------
+/** Bottom right, once a run has taken longer than half a second. */
+const progress = (() => {
+  const el = $("#progress");
+  let owner = 0;
+  let timer = 0;
+  return {
+    start(token) {
+      owner = token;
+      clearTimeout(timer);
+      el.hidden = true;
+      $("#progress-bar").style.width = "0%";
+      timer = setTimeout(() => { if (owner === token) el.hidden = false; }, 500);
+    },
+    update(done, total) {
+      $("#progress-count").textContent = `${de(done)} of ${de(total)}${swapping ? " · new germline set" : ""}`;
+      $("#progress-bar").style.width = `${total ? (100 * done) / total : 0}%`;
+      el.querySelector("[role=progressbar]").setAttribute("aria-valuenow", String(Math.round(total ? (100 * done) / total : 0)));
+    },
+    end(token) {
+      if (owner !== token) return;
+      clearTimeout(timer);
+      el.hidden = true;
+    },
+  };
+})();
 
 const start = () => { selected = 0; run(); };
 $("#run").addEventListener("click", start);
@@ -280,10 +366,6 @@ call("reference_summary").then(async (ref) => {
 let swapping = null;
 function swapBusy(on, what = "") {
   swapping = on ? { what, total: rows.length } : null;
-  const bar = $("#swap-bar");
-  bar.hidden = !on;
-  $("#swap-msg").textContent = on ? `${what}…` : "";
-  $("#workspace").classList.toggle("swapping", on && rows.length > 0);
   $("#germ-menu summary").classList.toggle("busy", on);
 }
 /** Ask before a new germline set, when anything was changed by hand. Resolves to true to go on. */

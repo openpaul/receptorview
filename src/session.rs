@@ -264,6 +264,14 @@ impl Session {
         self.results[start.min(end)..end].iter().map(view::row).collect()
     }
 
+    /// Annotate chains `idx` again, in that order, keeping the others' results meanwhile (a new
+    /// numbering scheme or germline set: the page does the chain on screen first). Needs every
+    /// record annotated already; `None` for an index that isn't.
+    pub fn refresh(&mut self, idx: &[usize], scheme: &str) -> Vec<Option<view::Row>> {
+        self.scheme = scheme.to_string();
+        idx.iter().map(|&i| (i < self.results.len()).then(|| self.reannotate(i))).collect()
+    }
+
     /// Use another allele for segment `seg` (v, d, j, c) of sequence `i`; empty `call` goes back to the best hit.
     pub fn choose_allele(&mut self, i: usize, seg: &str, call: &str) -> Option<view::Row> {
         let ov = &mut self.records.get_mut(i)?.1;

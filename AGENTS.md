@@ -329,8 +329,12 @@ Older items, still open:
   `run()` in app.js shows a new input as it is annotated: the first 4 sequences (≈100 ms to
   the list and first receptor), then chunks of 25 in the background, the list repainted at
   most every 250 ms; the worker answers clicks between chunks. Annotating the same input
-  again (numbering, germline set, undo) replaces rows in place. There is no virtualised
-  table yet.
+  again (numbering, germline set, loci, undo) uses `refresh` (`Session::refresh`): rows are
+  replaced in place, the receptor on screen first (also one picked meanwhile), then the list
+  from the top. `load_project` keeps the old results when the sequences are the same, so
+  undo/redo goes this way too. A card in the bottom right ("Aligning sequences", bar,
+  count; `progress` in app.js) shows when a run takes over 0.5 s; it replaced the germline
+  swap's top bar and greyed-out workspace. There is no virtualised table yet.
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
 - **`post.md`** mentions North (dropped) and doesn't mention SHM, reversion, liabilities or

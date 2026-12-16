@@ -115,9 +115,17 @@ impl Session {
     /// Replace the session with a project's input and choices (annotate afterwards).
     pub fn load_project(&mut self, p: Project) {
         self.curation = p.records.iter().map(|r| r.curation.clone()).collect();
-        self.records = p.records.into_iter().map(|r| (Record { id: r.id, sequence: r.sequence, meta: r.meta }, r.alleles)).collect();
+        let records: Vec<_> = p.records.into_iter().map(|r| (Record { id: r.id, sequence: r.sequence, meta: r.meta }, r.alleles)).collect();
+        // The same sequences (undo, redo): keep the old results until the page has annotated
+        // each chain again, so it can do the one on screen first (`Session::refresh`).
+        let same = records.len() == self.records.len()
+            && self.results.len() == records.len()
+            && records.iter().zip(&self.records).all(|(a, b)| a.0.id == b.0.id && a.0.sequence == b.0.sequence);
+        if !same {
+            self.results.clear();
+        }
+        self.records = records;
         self.log = p.log;
-        self.results.clear();
         self.scheme = p.scheme;
         self.manual = Manual { pairs: p.pairs, single: p.single.into_iter().collect() };
     }

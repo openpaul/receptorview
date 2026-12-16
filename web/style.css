@@ -579,8 +579,16 @@ dialog.wide { max-width: min(760px, 92vw); }
   border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* applying a new germline set to many sequences: say so, and keep the old results from being clicked */
-.swap-bar { position: fixed; top: 3.4rem; left: 50%; transform: translateX(-50%); z-index: 50; padding: 0.5rem 1rem; border-radius: 8px;
-  background: var(--card, #fff); border: 1px solid var(--accent); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 14px; }
-.swap-bar[hidden] { display: none; }
-.workspace.swapping .list-pane, .workspace.swapping .detail-pane { opacity: 0.45; pointer-events: none; transition: opacity 0.15s; }
+/* annotation that takes a while (a large input, a new numbering or germline set): a card in
+   the bottom right corner, shown after half a second */
+.progress-card { position: fixed; right: 1rem; bottom: 1rem; z-index: 60; width: 17rem; padding: 0.75rem 0.9rem 0.65rem;
+  border-radius: 12px; background: var(--card, #fff); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  font-size: 13px; display: grid; gap: 0.45rem; animation: progress-in 0.18s ease-out; }
+.progress-card[hidden] { display: none; }
+.progress-head { display: flex; align-items: center; gap: 0.55rem; font-size: 14px; }
+.spinner { width: 1rem; height: 1rem; flex: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+  animation: spin 0.8s linear infinite; }
+.progress-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+#progress-bar { height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width 0.2s ease-out; }
+@keyframes progress-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .progress-card, .spinner, #progress-bar { animation: none; transition: none; } }

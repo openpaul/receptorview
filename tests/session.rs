@@ -321,3 +321,27 @@ fn curation_changes_are_logged_and_exported() {
     assert_eq!(t.results[2].productive, Some(false));
     assert_eq!(t.results[0].completed.as_ref().unwrap().added_5prime, added + 6);
 }
+
+/// A new numbering scheme, chain on screen first: the same rows as annotating everything again,
+/// and the chains not yet done keep their old results meanwhile.
+#[test]
+fn refresh_in_any_order_matches_a_full_run() {
+    let mut s = annotated(&examples());
+    let row = |s: &Session, i: usize| serde_json::to_value(receptorview::view::row(&s.results[i])).unwrap();
+    let old0 = row(&s, 0);
+    let got = s.refresh(&[2, 1], "kabat");
+    assert!(got.iter().all(Option::is_some));
+    assert_eq!(row(&s, 0), old0, "chain 0 not refreshed yet");
+    s.refresh(&[0], "kabat");
+    let want = annotated(&examples());
+    let mut want = want;
+    let n = want.records.len();
+    want.annotate_range(0, n, "kabat");
+    for i in 0..n {
+        assert_eq!(row(&s, i), row(&want, i));
+    }
+    // nothing annotated yet: nothing to refresh
+    let mut empty = Session { scheme: "imgt".into(), ..Default::default() };
+    empty.set_input(input::parse_text(&examples()));
+    assert!(empty.refresh(&[0], "imgt")[0].is_none());
+}

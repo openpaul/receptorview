@@ -75,6 +75,12 @@ pub fn input_len() -> String {
     json(&session::with(|s| s.records.len()))
 }
 
+/// How many records are annotated (all of them, or the first ones while a new input is annotated).
+#[wasm_bindgen]
+pub fn annotated_len() -> String {
+    json(&session::with(|s| s.results.len()))
+}
+
 /// The current input as FASTA (shown in the text box after opening files).
 #[wasm_bindgen]
 pub fn input_fasta() -> String {
@@ -87,6 +93,14 @@ pub fn input_fasta() -> String {
 #[wasm_bindgen]
 pub fn annotate_range(start: usize, end: usize, scheme: &str) -> String {
     json(&session::with(|s| s.annotate_range(start, end, scheme)))
+}
+
+/// Annotate chains again in the order given (a JSON array of indices), keeping the others'
+/// results meanwhile; returns their rows (`null` where a chain isn't annotated yet).
+#[wasm_bindgen]
+pub fn refresh(chains: &str, scheme: &str) -> Result<String, JsError> {
+    let chains: Vec<usize> = serde_json::from_str(chains).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(json(&session::with(|s| s.refresh(&chains, scheme))))
 }
 
 /// Re-annotate sequence `i` with another allele for `seg` (empty `call`: back to the best hit).
