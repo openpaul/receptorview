@@ -26,6 +26,13 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **Commits:** small and atomic, each building and passing tests. Agents commit with the
   author set in the repo-local git config and end each message with a Co-Authored-By
   trailer.
+- **Keyboard and screen readers:** the arrow keys (and Home/End) move through the list only
+  while the list (`#batch-table`, a focusable `role="grid"`) has focus; elsewhere they scroll
+  as usual. Single-key shortcuts (j/k, r/f/x/u, b) work anywhere except in fields and can be
+  switched off in About (`receptorview-single-keys`; WCAG 2.1.4, speech input). Rows carry
+  `aria-selected`/`aria-rowindex`, the table `aria-rowcount` and `aria-activedescendant`
+  (rows are virtual, so only when the row is drawn), and every move is read out through the
+  `#announce` live region ("name, 2 of 10"). Don't take keys away from the page again.
 - **Alpha:** the page says so (badge in the bar, note in About). Results, project files
   and exports can still change.
 - **`post.md`** (not in the repo) is the maintainer's own draft and wish list. Never edit
@@ -91,7 +98,7 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **App shell:** full-window layout: Mac-style toolbar (Open, Save, Input │ Undo, Redo, Clear session │ Germline popup with set, version and
   loci │ Numbering │ Export, About),
   a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
-  ↑/↓ or j/k to move; the List button at the left of the bar or b hides it like a sidebar,
+  ↑/↓ and Home/End while the list has focus, j/k anywhere; the List button at the left of the bar or b hides it like a sidebar,
   remembered in localStorage, and ↑/↓ still move while it is hidden; then the bar shows
   Previous / Next with the position, `move()` and `showListPos()` in app.js) and a detail pane that scrolls on its own. The input card is the
   start screen and comes back with the Input button; files drop anywhere. Germline upload

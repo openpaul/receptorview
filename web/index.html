@@ -12,9 +12,9 @@
     <div class="tb-group" role="group" aria-label="View">
       <button type="button" id="toggle-list" class="tb-btn active" title="Hide or show the list of sequences (B)" aria-pressed="true" disabled><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>List</span></button>
       <span class="list-nav" id="list-nav" role="group" aria-label="Move through the list">
-        <button type="button" id="prev-item" class="tb-btn" title="Previous in the list (↑ or k)"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Previous</span></button>
+        <button type="button" id="prev-item" class="tb-btn" title="Previous in the list (k; ↑ while the list has focus)"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Previous</span></button>
         <span id="list-pos" class="list-pos muted"></span>
-        <button type="button" id="next-item" class="tb-btn" title="Next in the list (↓ or j)"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span>Next</span></button>
+        <button type="button" id="next-item" class="tb-btn" title="Next in the list (j; ↓ while the list has focus)"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span>Next</span></button>
       </span>
     </div>
     <span class="tb-sep" aria-hidden="true"></span>
@@ -112,8 +112,9 @@
         </div>
         <button type="button" id="widen" class="mini" title="Show all columns across the whole window (Esc goes back)">Expand</button>
       </div>
-      <div class="table-wrap"><table id="batch-table"></table></div>
-      <div class="list-foot"><span id="list-status" class="status"></span><span id="saved" class="muted"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k); b hides or shows the list">↑ ↓ to move</span></div>
+      <div class="table-wrap"><table id="batch-table" role="grid" tabindex="0" aria-label="Sequences: ↑ ↓ to move, Home / End for the first and last"></table></div>
+      <span id="announce" class="visually-hidden" aria-live="polite"></span>
+      <div class="list-foot"><span id="list-status" class="status"></span><span id="saved" class="muted"></span><span class="keys muted" title="Click the list or Tab to it, then move with ↑ ↓ (Home / End: first and last). j / k work anywhere, b hides or shows the list; About can switch these off.">↑ ↓ to move</span></div>
     </aside>
     <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div>
     <main class="detail-pane" id="main">
@@ -200,6 +201,10 @@ ACTACTTTGACTACTGGGGCCAGGGAACCCTGGTCACCGTCTCCTCAG</pre>
     3D: <a href="https://github.com/oxpig/ImmuneBuilder">ImmuneBuilder</a> (Abanades et al. 2023; weights CC BY 4.0),
     <a href="https://onnxruntime.ai">ONNX Runtime Web</a>, <a href="https://3dmol.org">3Dmol.js</a>.
     Developability flags are sequence-based heuristics, not predictions.</p>
+    <h3>Keyboard</h3>
+    <p>In the list (click it or Tab to it): ↑ ↓ move, Home / End jump to the first and last. Elsewhere the arrow keys scroll as usual.</p>
+    <p><label class="check-row"><input type="checkbox" id="single-keys"> Single-key shortcuts anywhere on the page: j / k next and previous, r reviewed, f flag, x exclude, u back to review, b hide or show the list</label></p>
+    <p class="muted small">Switch them off if you use speech input or they get in the way: typed or dictated letters then do nothing.</p>
     <p><button type="button" class="link" id="show-credits">Software, models and licences…</button></p>
   </dialog>
 

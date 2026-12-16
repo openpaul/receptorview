@@ -696,10 +696,24 @@ function select(i, { scroll = true, reveal = true } = {}) {
   else $("#detail").scrollIntoView({ block: "start" });
 }
 
-// move through the list with the arrow keys or j / k, unless typing somewhere
+// Keys. The arrow keys (and Home / End) move through the list only while it has focus, so
+// everywhere else they scroll as usual. The single-key shortcuts work anywhere except while
+// typing, and can be switched off in About (WCAG 2.1.4: speech input types letters).
+const SINGLE_KEYS = "receptorview-single-keys";
+const singleKeys = () => localStorage.getItem(SINGLE_KEYS) !== "0";
+$("#single-keys").checked = singleKeys();
+$("#single-keys").addEventListener("change", (e) => localStorage.setItem(SINGLE_KEYS, e.target.checked ? "1" : "0"));
+$("#batch-table").addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || !order.length) return;
+  const step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  e.stopPropagation();
+  move(step);
+});
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && wide()) return setWide(false);
-  if (e.altKey || e.ctrlKey || e.metaKey || !rows.length || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || !rows.length || !singleKeys() || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
   if (e.key === "b") return e.preventDefault(), setListShown(workspace.classList.contains("no-list"));
   const st = { r: "reviewed", f: "flagged", x: "excluded", u: "new" }[e.key];
   if (st && rows[selected]) {
@@ -708,7 +722,7 @@ addEventListener("keydown", (e) => {
     setStatus_(view === "chains" || !x ? [selected] : chainsOf(x), st, st === "reviewed" || st === "excluded");
     return;
   }
-  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  const step = { j: 1, k: -1 }[e.key];
   if (!step || !order.length) return;
   e.preventDefault();
   move(step);
@@ -726,6 +740,10 @@ function move(step) {
   const [at, list, cur] = listPos();
   const next = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + step))];
   if (next !== cur) select(next);
+  // say where we are (screen readers); also when the move went nowhere, at the ends
+  const [p, l] = listPos();
+  const x = receptorOf(selected);
+  $("#announce").textContent = `${view === "chains" || !x ? rows[selected].id.split(/\s/)[0] : x.name}, ${p + 1} of ${l.length}${next === cur ? ", end of the list" : ""}`;
 }
 /** The toolbar's previous / next buttons (shown while the list is hidden) and their position. */
 function showListPos() {
@@ -762,7 +780,7 @@ function renderTable() {
   // keep the scroll position: while the new table is built the box is briefly empty, and the
   // browser would put it back at the top
   const keep = tableWrap.scrollTop;
-  t.innerHTML = `<thead><tr>${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!wide() && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead><tbody><tr class="vspace" aria-hidden="true"><td colspan="${cols.length}" style="height:${order.length * (rowH || 26)}px"></td></tr></tbody>`;
+  t.innerHTML = `<thead><tr aria-rowindex="1">${cols.map((c) => `<th data-sort="${esc(c.key)}" class="${sort.key === c.key ? "sorted" : ""}" aria-sort="${sort.key === c.key ? (sort.dir > 0 ? "ascending" : "descending") : "none"}" title="${esc((c.title ?? gloss(c.key)) || c.key)}\nClick to sort">${(!wide() && c.short) || c.key}${arrow(c)}</th>`).join("")}</tr></thead><tbody><tr class="vspace" aria-hidden="true"><td colspan="${cols.length}" style="height:${order.length * (rowH || 26)}px"></td></tr></tbody>`;
   tableWrap.scrollTop = keep;
   paintRows();
 }
@@ -786,9 +804,14 @@ function paintRows() {
   let html = spacer(from);
   for (let p = from; p < to; p++) {
     const k = order[p];
-    html += `<tr data-k="${k}" class="${k === current ? "selected" : ""}${view === "receptors" && !receptors[k].confident ? " unsure" : ""}">${cols.map((c) => c.cell(k)).join("")}</tr>`;
+    html += `<tr data-k="${k}" id="item-${k}" aria-rowindex="${p + 2}" aria-selected="${k === current}" class="${k === current ? "selected" : ""}${view === "receptors" && !receptors[k].confident ? " unsure" : ""}">${cols.map((c) => c.cell(k)).join("")}</tr>`;
   }
   tbody.innerHTML = html + spacer(order.length - to);
+  // for screen readers: the whole list's size, and the selected row as the active one
+  const t = $("#batch-table");
+  t.setAttribute("aria-rowcount", order.length + 1);
+  if (tbody.querySelector(`#item-${current}`)) t.setAttribute("aria-activedescendant", `item-${current}`);
+  else t.removeAttribute("aria-activedescendant");
   // measure the row height once (it follows the font size); draw again if the guess was off
   const first = tbody.querySelector("tr[data-k]");
   if (!rowH && first) {
