@@ -33,16 +33,16 @@ which TCRs; receptorview was not.
 
 | Correct (14 000 sequences) | receptorview | IgBLAST |
 |---|---:|---:|
-| V gene | 99.9% | 99.8% |
-| J gene | 99.8% | 99.7% |
-| D gene (IGH, TRB, TRD) | 90.0% | 88.4% |
-| Junction, exact to the base | 100.0% | 99.7% |
+| V gene | 99.8% | 99.8% |
+| J gene | 99.9% | 99.7% |
+| D gene (IGH, TRB, TRD) | 90.6% | 89.0% |
+| Junction, exact to the base | 100.0% | 99.8% |
 | Productive | 100.0% | 99.9% |
 
 Gene calls count as right when the first allele named belongs to a true gene (alleles
 identical over the simulated part are ties). The tools are about equally accurate; the
 differences are in heavily mutated antibodies, where receptorview keeps the junction exact.
-receptorview is about 7× faster (30 s against 207 s for the 14 000 sequences, one thread
+receptorview is about 7× faster (30 s against 204 s for the 14 000 sequences, one thread
 each). Simulated data are kinder than real reads: no sequencing errors, no indels, no novel
 alleles. Rerun with `bench/run.sh <work dir> [n] [seed]` (needs igblast and matplotlib).
 

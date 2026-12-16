@@ -203,6 +203,17 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   TCR and constant parts are not available, so all versions share the current ones. The
   page fetches an older version's parts, checks their SHA-256 and passes them to
   `load_version`; `refs::assemble` (src/assemble.rs, shared with build.rs) merges a version's parts. Results and exports record "Human 20260527".
+- **Anchors (V Cys104, J Trp/Phe118):** a sixth column of every part, the anchor codon's
+  0-based start (decided 2026-12-16). OGRDB alleles take it from their IMGT delineation
+  (V `cdr3_start` − 4, J `j_cdr3_end` − 1); the KI TCR set has no gapped sequences, so
+  `examples/germline_anchors.rs` numbers each V (with a J of its locus) and each J (after a
+  V, best of three frames) with immunum, as fake receptors, and takes IMGT 104 / 118. It
+  agrees with OGRDB on all 361 IG V alleles it can number. `fetch_refs.py` writes the
+  column for new parts; `--anchors` added it to the parts on disk once (OGRDB releases
+  fetched again, sequences checked unchanged, so only the sha256 changed; the page fetches
+  parts with `cache: "no-cache"` for that). Empty anchors (10 novel TR alleles, uploaded
+  sets) fall back to the motif in `refs.rs`: V the first Cys with Tyr/Phe two codons
+  before it (Y-Y-C-C: the first, as in IMGT; Y-C-C: the second), J tiered [WF]G.G.
 - **Input calls:** `input.rs` keeps an AIRR table's `v_call`/`d_call`/`j_call` as meta
   `input_*_call`; `annotate::input_calls` compares them with ours (same / allele / gene /
   none). Ours stay the calls; the list marks differences with ≠, and the AIRR export
@@ -218,14 +229,15 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
   (receptorview through `examples/annotate.rs`, one thread) and plots `docs/benchmark.png`
   by locus (`bench/compare.py`). Run it in a scratch pixi env with bioconda `igblast` and
   `matplotlib`. Result for 0.5.5 + anchor fixes (2026-12-16): about equal accuracy,
-  receptorview ~7× faster (30 s against 207 s). `run.sh`'s timing includes cargo's build;
+  receptorview ~7× faster (30 s against 204 s). The truth's anchors are the germline
+  set's own (sixth column), so simulation and annotation share them. Still open: 3 of the
+  14 000 (out of frame, 15 % mutation) get a junction that runs past the J Trp/Phe codon. `run.sh`'s timing includes cargo's build;
   time `examples/annotate.rs` again on its own if it rebuilt.
 - **Out-of-frame junctions:** run from the V Cys104 codon to the end of the J Trp/Phe118
   codon in the read (AIRR), taken from the V and J alignments, not from the numbering.
   When a mutated read's local alignment stops short of an anchor codon (V 3' end, J 5'
   end), `anchor_in_query` places it from the nearest aligned base (≤ 12 nt, no indel
-  assumed). The V anchor is the first Cys with Tyr/Phe two before it: the first Cys of
-  Y-Y-C-C (IGLV2-11, -23, as in IMGT), the second of a Y-C-C.
+  assumed). The anchors themselves come with the germline set (see Anchors below).
 - **Version:** `version()` in lib.rs returns Cargo.toml's version; the bar and About show
   it. Releases are tagged `vX.Y.Z`.
 - **Screenshots:** `scripts/screenshots.py` (Playwright) against a local server.
