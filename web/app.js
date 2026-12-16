@@ -477,6 +477,7 @@ function layout() {
   $("#show-input").classList.toggle("active", n > 0 && showInput);
   $("#show-input").disabled = n === 0;
   $("#proj-save").disabled = n === 0;
+  $("#toggle-list").disabled = n === 0;
   const ex = $("#export-menu");
   ex.classList.toggle("off", n === 0);
   if (n === 0) ex.removeAttribute("open");
@@ -519,6 +520,21 @@ const setWide = (on) => {
   renderList();
 };
 $("#widen").addEventListener("click", () => setWide(!workspace.classList.contains("wide")));
+
+// Hide the list, like a sidebar: the details get the whole window; remembered
+const LIST_HIDDEN = "receptorview-list-hidden";
+const setListShown = (on) => {
+  if (!on && workspace.classList.contains("wide")) setWide(false);
+  workspace.classList.toggle("no-list", !on);
+  const b = $("#toggle-list");
+  b.classList.toggle("active", on);
+  b.setAttribute("aria-pressed", String(on));
+  localStorage.setItem(LIST_HIDDEN, on ? "0" : "1");
+  // the list was not drawn while hidden: draw the rows in view and bring the selection in
+  if (on && rows.length) { paintRows(); revealSelected(); }
+};
+$("#toggle-list").addEventListener("click", () => setListShown(workspace.classList.contains("no-list")));
+if (localStorage.getItem(LIST_HIDDEN) === "1") setListShown(false);
 
 // ---------- results list ----------
 document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { view = b.dataset.view; sort = { key: null, dir: 1 }; render(); }));
@@ -679,6 +695,7 @@ function select(i, { scroll = true, reveal = true } = {}) {
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && wide()) return setWide(false);
   if (e.altKey || e.ctrlKey || e.metaKey || !rows.length || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  if (e.key === "b") return e.preventDefault(), setListShown(workspace.classList.contains("no-list"));
   const st = { r: "reviewed", f: "flagged", x: "excluded", u: "new" }[e.key];
   if (st && rows[selected]) {
     e.preventDefault();

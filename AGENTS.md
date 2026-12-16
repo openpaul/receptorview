@@ -86,7 +86,8 @@ TCR sequences, correct gene calls, fix residues, and download a curated AIRR fil
 - **App shell:** full-window layout: Mac-style toolbar (Open, Save, Input │ Undo, Redo, Clear session │ Germline popup with set, version and
   loci │ Numbering │ Export, About),
   a resizable list pane (filter, status filter, sortable columns, Expand for all columns,
-  ↑/↓ or j/k to move) and a detail pane that scrolls on its own. The input card is the
+  ↑/↓ or j/k to move; the List button at the left of the bar or b hides it like a sidebar,
+  remembered in localStorage, and ↑/↓ still move while it is hidden) and a detail pane that scrolls on its own. The input card is the
   start screen and comes back with the Input button; files drop anywhere. Germline upload
   and About are `<dialog>`s. Tooltips are drawn by `web/tooltip.js` (glossary texts).
 - **Exports:** AIRR TSV (plus `cell_id`, `clone_id`, `completed_sequence`), completed FASTA,

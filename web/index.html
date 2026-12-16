@@ -9,6 +9,10 @@
 <body>
   <header class="appbar">
     <div class="brand"><span class="logo" aria-hidden="true">⟨VDJ⟩</span><h1>receptorview</h1><span class="version" id="app-version"></span><span class="alpha" title="Alpha: results and file formats can still change, and there will be bugs. Check calls that matter against another tool.">alpha</span></div>
+    <div class="tb-group" role="group" aria-label="View">
+      <button type="button" id="toggle-list" class="tb-btn active" title="Hide or show the list of sequences (B)" aria-pressed="true" disabled><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>List</span></button>
+    </div>
+    <span class="tb-sep" aria-hidden="true"></span>
     <div class="tb-group" role="group" aria-label="File">
       <label class="tb-btn" title="Open sequences (FASTA, CSV/TSV, Excel, AIRR, .ab1) or a saved project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span><input type="file" id="tb-open" multiple accept=".fa,.fasta,.fas,.fna,.txt,.seq,.csv,.tsv,.tab,.xlsx,.xls,.xlsm,.ods,.parquet,.ab1,.abi,.json"></label>
       <button type="button" id="proj-save" class="tb-btn" title="Download the sequences, your choices and the settings as one project file"><svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span>Save</span></button>
@@ -104,7 +108,7 @@
         <button type="button" id="widen" class="mini" title="Show all columns across the whole window (Esc goes back)">Expand</button>
       </div>
       <div class="table-wrap"><table id="batch-table"></table></div>
-      <div class="list-foot"><span id="list-status" class="status"></span><span id="saved" class="muted"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k)">↑ ↓ to move</span></div>
+      <div class="list-foot"><span id="list-status" class="status"></span><span id="saved" class="muted"></span><span class="keys muted" title="Move through the list with the arrow keys (or j / k); b hides or shows the list">↑ ↓ to move</span></div>
     </aside>
     <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div>
     <main class="detail-pane" id="main">

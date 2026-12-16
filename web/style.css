@@ -393,6 +393,9 @@ a.tb-btn { text-decoration: none; }
 .workspace.empty .list-pane, .workspace.empty .splitter { display: none; }
 .workspace.wide { grid-template-columns: minmax(0, 1fr); }
 .workspace.wide .splitter, .workspace.wide .detail-pane { display: none; }
+/* List hidden (toolbar List button or B): the detail takes the whole window */
+.workspace.no-list { grid-template-columns: minmax(0, 1fr); }
+.workspace.no-list .list-pane, .workspace.no-list .splitter { display: none; }
 
 .list-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--card); }
 .list-head { display: flex; gap: 0.4rem; padding: 0.6rem 0.6rem 0.3rem; }
