@@ -852,7 +852,8 @@ async function renderDetail() {
   // the chain view shows the chain clicked, alone; the receptor view the receptor's pair
   const one = view === "chains";
   const chains = one ? [selected] : [x.heavy, x.light].filter((i) => i != null);
-  const anchor = x.heavy ?? x.light;
+  // the chain the head's partner picker is for: the one on screen in the chain view
+  const anchor = one ? selected : x.heavy ?? x.light;
   const per = (alnPerShown = alnPer());
   let ds, cands;
   try {
@@ -872,7 +873,7 @@ async function renderDetail() {
   const ok = ds.filter((d) => !d.r.error);
   const st = ds.findIndex((d) => d.structure);
   const parts = [
-    ["Overview", receptorHead(x, cands, one ? selected : null) + side(summaryCard)],
+    ["Overview", receptorHead(x, cands, anchor, one) + side(summaryCard)],
     ["Curation", side(curationCard)],
     [ok.some((d) => d.r.input_type === "aa") && !ok.some((d) => d.alignment) ? "Numbering" : "Alignment", stack((d) => d.r.error ? "" : d.alignment ? alignmentCard(d) : d.numbered ? numberedCard(d) : "")],
     ["Mutations", side(mutationsCard)],
@@ -895,10 +896,11 @@ async function renderDetail() {
 }
 
 /** The receptor's name, how its chains were paired, and the partner controls. */
-/** The head of the detail: the receptor, or with `only` one chain of it (chain view). */
-function receptorHead(x, cands, only = null) {
-  const anchor = x.heavy ?? x.light;
-  const other = x.heavy === anchor ? x.light : x.heavy;
+/** The head of the detail: the receptor, or with `one` only the chain `anchor` (chain view).
+ *  The partner picker is for `anchor`. */
+function receptorHead(x, cands, anchor, one = false) {
+  const only = one ? anchor : null;
+  const other = partnerIn(x, anchor);
   const [label, cls, title] = HOW[x.how] ?? HOW.none;
   const name = (i) => esc(rows[i].id.split(/\s/)[0]);
   const opt = (c) => `<option value="${c.i}">${esc(c.id)} · ${esc(c.locus)} ${esc(c.v ?? "")} ${esc(c.cdr3_aa ?? "")}${c.paired_in ? ` (now in ${esc(c.paired_in)})` : ""}</option>`;
@@ -946,11 +948,15 @@ async function setPartner(i, j) {
   autosave();
 }
 
+/** The partner of chain `i` in its receptor: the other of heavy and light; none for a chain
+ *  that is neither (an extra chain of the cell). */
+const partnerIn = (x, i) => (i === x.heavy ? x.light : i === x.light ? x.heavy : null);
+
 /** `scope`: the chains the status buttons and downloads act on. */
 function bindReceptorHead(el, x, anchor, scope) {
   el.querySelector("select[data-partner-of]")?.addEventListener("change", (e) => {
     const v = e.target.value;
-    if (v !== "" && +v !== (x.heavy === anchor ? x.light : x.heavy)) setPartner(anchor, +v);
+    if (v !== "" && +v !== partnerIn(x, anchor)) setPartner(anchor, +v);
   });
   el.querySelector("[data-confirm]")?.addEventListener("click", (e) => {
     const [a, b] = e.target.dataset.confirm.split(":").map(Number);
