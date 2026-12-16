@@ -1,6 +1,6 @@
 [package]
 name = "receptorview"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2021"
 description = "In-browser BCR/TCR V(D)J annotation"
 license = "MIT"
