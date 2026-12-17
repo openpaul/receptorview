@@ -248,7 +248,6 @@ const start = () => { selected = 0; run(); };
 $("#run").addEventListener("click", start);
 $("#scheme").addEventListener("change", (e) => rows.length && run(`${e.target.selectedOptions[0].textContent} numbering`, "Numbering sequences"));
 seqEl.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") start(); });
-seqEl.addEventListener("paste", () => setTimeout(start, 0));
 document.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("click", () => {
   const k = b.dataset.example;
   seqEl.value = k === "all" ? Object.values(EXAMPLES).join("\n") : EXAMPLES[k];
